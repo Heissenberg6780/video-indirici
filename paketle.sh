@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 
 SURUM=$(sed -n 's/^SURUM = "\(.*\)"/\1/p' surum.py)
 PY_HEDEF=$(readlink .venv/bin/python)                    # .../cpython-3.13-macos-aarch64-none/bin/python3.13
-PY_KOK=$(cd "$(dirname "$PY_HEDEF")/.." && pwd)
+PY_KOK=$(cd -P "$(dirname "$PY_HEDEF")/.." && pwd -P)   # uv kısayol (symlink) klasörünü gerçek klasöre çevir
 SITE=.venv/lib/python3.13/site-packages
 APP="dist/Video İndirici.app"
 R="$APP/Contents/Resources"
@@ -53,4 +53,6 @@ xattr -cr "$APP"
 codesign --force --deep --sign - "$APP" 2>/dev/null || echo "  (uyarı: imzalama tamamlanamadı)"
 ditto -c -k --sequesterRsrc --keepParent "$APP" dist/VideoIndirici.zip
 
+BOYUT=$(du -sm "$APP" | cut -f1)
+[ "$BOYUT" -gt 50 ] || { echo "❌ Uygulama çok küçük (${BOYUT} MB), bir şey eksik"; exit 1; }
 echo "✅ Bitti: $(du -sh "$APP" | cut -f1) uygulama, $(du -sh dist/VideoIndirici.zip | cut -f1) zip → $(pwd)/dist"

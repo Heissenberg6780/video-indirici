@@ -4,3 +4,4 @@ Videolar/
 *.donusum.mp4
 .DS_Store
 dist/
+paketle.log
