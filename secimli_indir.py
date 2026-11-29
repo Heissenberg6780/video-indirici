@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 import imageio_ffmpeg
 import yt_dlp
@@ -78,24 +79,37 @@ def kalite_sinifi(genislik, yukseklik):
     return min(STANDART, key=lambda st: abs(st - esdeger))
 
 
+def _fps_sinifi(fps):
+    """48/50/60 fps -> 60 (YouTube'daki gibi "yüksek kare hızı"), gerisi 30."""
+    return 60 if (fps or 0) > 35 else 30
+
+
 def cozunurluk_secenekleri(info):
-    """[(etiket, gerçek_yükseklik)] listesi, en iyi kalite önce. Sesin yüksekliği None."""
+    """En iyi kalite önce. Her öğe: {"etiket", "h" (gerçek yükseklik), "fps", "sinif"}.
+    Aynı çözünürlüğün hem 30 hem 60 fps'lisi varsa ikisi ayrı seçenek olur. Ses: h None."""
     siniflar = {}
     for f in info.get("formats") or []:
         h = f.get("height")
         if not h or f.get("vcodec") in (None, "none"):
             continue
-        sinif = kalite_sinifi(f.get("width"), h)
-        siniflar[sinif] = max(siniflar.get(sinif, 0), h)
-    secenekler = [(f"{sinif}p{EKLER.get(sinif, '')}", h) for sinif, h in sorted(siniflar.items(), reverse=True)]
+        anahtar = (kalite_sinifi(f.get("width"), h), _fps_sinifi(f.get("fps")))
+        siniflar[anahtar] = max(siniflar.get(anahtar, 0), h)
+    secenekler = []
+    for (sinif, fps), h in sorted(siniflar.items(), reverse=True):
+        etiket = f"{sinif}p{60 if fps == 60 else ''}{EKLER.get(sinif, '')}"
+        secenekler.append({"etiket": etiket, "h": h, "fps": fps, "sinif": sinif})
     if not secenekler:
-        secenekler.append(("En iyi kalite", None))
-    secenekler.append((SES_SECENEGI, None))
+        secenekler.append({"etiket": "En iyi kalite", "h": None, "fps": None, "sinif": None})
+    secenekler.append({"etiket": SES_SECENEGI, "h": None, "fps": None, "sinif": None})
     return secenekler
 
 
+# Çalma listesi / çoklu link: videoları tek tek bilmediğimiz için "en fazla şu kalite"
+GENEL_KALITELER = [4320, 2160, 1440, 1080, 720, 480, 360]
+
+
 def cozunurlukler(info):
-    return [etiket for etiket, _ in cozunurluk_secenekleri(info)]
+    return [s["etiket"] for s in cozunurluk_secenekleri(info)]
 
 
 def _dil_adi(kod):
@@ -120,21 +134,66 @@ def altyazilar(info):
 
 # ---------- Mac uyumluluğu ----------
 
-def mac_uyumlu_yap(yol):
+class IptalEdildi(yt_dlp.utils.DownloadCancelled):
+    """Kullanıcı iptal etti (yt-dlp bu hatayı yutmadan yukarı iletir)."""
+    msg = "İptal edildi"
+
+
+def _sure_sn(metin):
+    m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", metin)
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0
+
+
+def mac_uyumlu_yap(yol, ilerle=None, iptal=None, basladi=None):
+    """VP9/AV1 videoyu QuickTime'ın açacağı biçime çevirir.
+    4K'ya kadar H.264; daha büyüğünde (8K) H.264 kodlayıcı yetmediği için HEVC.
+    ilerle(yuzde, kalan_sn): ilerleme bildirimi; iptal(): True dönerse durur;
+    basladi(): dönüştürme gerçekten gerekiyorsa başlamadan önce çağrılır."""
     bilgi = subprocess.run([FFMPEG, "-hide_banner", "-i", yol], capture_output=True, text=True).stderr
     vsatir = next((l for l in bilgi.splitlines() if "Video:" in l), "")
     if not vsatir or re.search(r"Video: (h264|hevc)", vsatir):
         return
     m = re.search(r"(\d+) kb/s", vsatir) or re.search(r"bitrate: (\d+)", bilgi)
-    br = max(int(m.group(1)) * 2 if m else 4000, 4000)
+    kaynak = int(m.group(1)) if m else 0
+    boyut = re.search(r", (\d{2,5})x(\d{2,5})", vsatir)
+    buyuk = bool(boyut) and max(int(boyut.group(1)), int(boyut.group(2))) > 4096
+    if buyuk:  # 8K: HEVC daha verimli, 1.5 kat yeter
+        kod, etiket, br = "hevc_videotoolbox", "hvc1", max(int(kaynak * 1.5), 4000)
+    else:
+        kod, etiket, br = "h264_videotoolbox", "avc1", max(kaynak * 2, 4000)
+    sure = _sure_sn(bilgi)
+    if basladi:
+        basladi()
     gecici = os.path.splitext(yol)[0] + ".donusum.mp4"
-    print(f"Mac uyumlu formata dönüştürülüyor (H.264, {br}k)...")
-    r = subprocess.run([
-        FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", yol, "-map", "0",
-        "-c:v", "h264_videotoolbox", "-b:v", f"{br}k", "-pix_fmt", "yuv420p",
-        "-c:a", "copy", "-c:s", "mov_text", "-movflags", "+faststart", "-tag:v", "avc1", gecici,
-    ])
-    if r.returncode == 0:
+    if not ilerle:
+        print(f"Mac uyumlu formata dönüştürülüyor ({kod}, {br}k)...")
+    p = subprocess.Popen([
+        FFMPEG, "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y",
+        "-i", yol, "-map", "0",
+        "-c:v", kod, "-b:v", f"{br}k", "-pix_fmt", "yuv420p",
+        "-c:a", "copy", "-c:s", "mov_text", "-movflags", "+faststart", "-tag:v", etiket, gecici,
+    ], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    basla = time.monotonic()
+    iptal_oldu = False
+    for satir in p.stdout:
+        if iptal and iptal():
+            p.kill()
+            iptal_oldu = True
+            break
+        if ilerle and satir.startswith("out_time_us=") and sure:
+            try:
+                t = int(satir.split("=")[1]) / 1e6
+            except ValueError:
+                continue
+            gecen = time.monotonic() - basla
+            kalan = gecen / t * (sure - t) if t > 1 else None
+            ilerle(min(t / sure * 100, 100), kalan)
+    p.wait()
+    if iptal_oldu:
+        if os.path.exists(gecici):
+            os.remove(gecici)
+        raise IptalEdildi()
+    if p.returncode == 0:
         os.replace(gecici, yol)
     else:
         if os.path.exists(gecici):
@@ -142,42 +201,119 @@ def mac_uyumlu_yap(yol):
         print("UYARI: dönüştürme başarısız, orijinal dosya bırakıldı.")
 
 
+def donusum_gerekir_mi(vcodec):
+    """yt-dlp'nin bildirdiği video kodeği Mac'te dönüştürme gerektirir mi?"""
+    v = (vcodec or "").lower()
+    return bool(v) and v != "none" and not v.startswith(("avc", "h264", "hev", "hvc", "h265"))
+
+
+def yarim_dosyalari_sil(klasor, video_id):
+    """İptal edilen indirmenin yarım parçalarını siler (tamamlanmış dosyalara dokunmaz)."""
+    if not video_id or not os.path.isdir(klasor):
+        return
+    for ad in os.listdir(klasor):
+        if f"[{video_id}]" not in ad:
+            continue
+        if (ad.endswith((".part", ".ytdl")) or ".part-Frag" in ad or ".temp." in ad
+                or ".donusum." in ad or re.search(r"\.f[\w-]+\.\w{2,4}(\.part)?$", ad)):
+            try:
+                os.remove(os.path.join(klasor, ad))
+            except OSError:
+                pass
+
+
 # ---------- indirme ----------
 
-def indir(url, cozunurluk, altyazi, hooks=None, adim=None):
-    """hooks: yt-dlp progress_hooks listesi; adim: aşama bildirimi için fonksiyon (arayüz kullanır)."""
-    os.makedirs(OUT, exist_ok=True)
+def format_ayari(cozunurluk):
+    """Seçime göre yt-dlp "format" / "format_sort" ayarları (indirme ve boyut tahmini ortak kullanır)."""
+    if cozunurluk == SES_SECENEGI:
+        return {"format": "ba/b"}
+    secim = cozunurluk if isinstance(cozunurluk, dict) else {}
+    h = secim.get("h")
+    if isinstance(cozunurluk, int):
+        h = cozunurluk
+    elif isinstance(cozunurluk, str):
+        m = re.match(r"(\d+)p", cozunurluk)
+        h = int(m.group(1)) if m else None
+    if secim.get("genel"):
+        # Video bilinmiyor: en kısa kenarı en fazla h olan en iyi görüntü (dikey/sinema videolarda da doğru)
+        return {"format": "bv*+ba/b", "format_sort": [f"res:{h}" if h else "res", "fps", "vcodec:h264", "acodec:aac"]}
+    sinir = f"[height<={h}]" if h else ""
+    if secim.get("fps") == 30:  # aynı çözünürlüğün 60 fps'lisi varken 30'u seçildi
+        sinir += "[fps<=?35]"
+    return {"format": f"bv*{sinir}+ba/b{sinir}/bv*+ba/b", "format_sort": ["res", "fps", "vcodec:h264", "acodec:aac"]}
+
+
+def _bit_hizi_kbps(f):
+    return f.get("vbr") or f.get("tbr") or 0
+
+
+def tahmini_boyut(info, cozunurluk):
+    """İnecek (ve gerekirse Mac için dönüştürülecek) dosyanın yaklaşık boyutu, bayt. Bilinmiyorsa None."""
+    sure = info.get("duration") or 0
+    if cozunurluk == SES_SECENEGI:
+        return int(sure * 245_000 / 8) if sure else None  # MP3 en iyi kalite ≈ 245 kbps
+    try:
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, **format_ayari(cozunurluk)}) as ydl:
+            secilen = ydl.process_ie_result(dict(info, formats=list(info.get("formats") or [])), download=False)
+    except Exception:
+        return None
+    parcalar = secilen.get("requested_formats") or [secilen]
+    toplam = 0
+    for f in parcalar:
+        boyut = f.get("filesize") or f.get("filesize_approx")
+        if not boyut and sure and f.get("tbr"):
+            boyut = f["tbr"] * 1000 / 8 * sure
+        if not boyut:
+            return None
+        if f.get("vcodec") not in (None, "none") and donusum_gerekir_mi(f.get("vcodec")):
+            # mac_uyumlu_yap ile aynı kural: 4K'ya kadar 2 kat, daha büyüğünde 1.5 kat, en az 4 Mbps
+            carpan = 1.5 if max(f.get("width") or 0, f.get("height") or 0) > 4096 else 2
+            hedef_kbps = max(_bit_hizi_kbps(f) * carpan, 4000)
+            boyut = hedef_kbps * 1000 / 8 * sure if sure and _bit_hizi_kbps(f) else boyut * carpan
+        toplam += boyut
+    return int(toplam)
+
+
+SABLON = "%(uploader|Bilinmeyen).50s - %(title|video).80s [%(id)s] %(height|ses)sp.%(ext)s"
+
+
+def indir(url, cozunurluk, altyazi=None, hooks=None, adim=None, klasor=None, on_ek="",
+          iptal=None, donusum_ilerle=None):
+    """cozunurluk: SES_SECENEGI, {"h", "fps", "genel"} sözlüğü, yükseklik (int) ya da "1080p" gibi etiket.
+    hooks: yt-dlp progress_hooks; adim(ad): aşama bildirimi ("birlestir", "donusum");
+    klasor/on_ek: çalma listesi için alt klasör ve "01 - " gibi sıra öneki;
+    iptal(): True dönerse indirme durur (IptalEdildi); donusum_ilerle(yuzde, kalan_sn)."""
+    hedef = klasor or OUT
+    os.makedirs(hedef, exist_ok=True)
     dosyalar = []
 
     def kancasi(d):
         if d.get("status") == "finished" and d.get("postprocessor") == "MoveFiles":
             dosyalar.append(d["info_dict"]["filepath"])
+        elif d.get("status") == "started" and d.get("postprocessor") in ("Merger", "ExtractAudio") and adim:
+            adim("birlestir")
+
+    def iptal_kancasi(d):
+        if iptal and iptal():
+            raise IptalEdildi()
 
     ayar = {
-        "outtmpl": os.path.join(OUT, "%(uploader|Bilinmeyen).50s - %(title|video).80s [%(id)s] %(height|ses)sp.%(ext)s"),
+        "outtmpl": os.path.join(hedef, on_ek + SABLON),
         "noplaylist": True,
         "ffmpeg_location": FFMPEG,
         "postprocessor_hooks": [kancasi],
         "postprocessors": [],
-        "progress_hooks": hooks or [],
+        "progress_hooks": [iptal_kancasi] + (hooks or []),
         "quiet": bool(hooks),
         "noprogress": bool(hooks),
     }
 
+    ayar.update(format_ayari(cozunurluk))
     if cozunurluk == SES_SECENEGI:
-        ayar["format"] = "ba/b"
         ayar["postprocessors"].append(
             {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"})
     else:
-        # cozunurluk: gerçek yükseklik (int, arayüzden) ya da "1080p (Full HD)" gibi etiket
-        if isinstance(cozunurluk, int):
-            h = cozunurluk
-        else:
-            m = re.match(r"(\d+)p", str(cozunurluk))
-            h = int(m.group(1)) if m else None
-        sinir = f"[height<={h}]" if h else ""
-        ayar["format"] = f"bv*{sinir}+ba/b{sinir}/bv*+ba/b"
-        ayar["format_sort"] = ["res", "fps", "vcodec:h264", "acodec:aac"]
         ayar["merge_output_format"] = "mp4"
         if altyazi:
             _, kod, oto = altyazi
@@ -193,13 +329,19 @@ def indir(url, cozunurluk, altyazi, hooks=None, adim=None):
             ]
 
     with yt_dlp.YoutubeDL(ayar) as ydl:
-        ydl.download([url])
+        info = ydl.extract_info(url, download=True)
+
+    if not dosyalar and info:
+        # Dosya zaten inmişse yt-dlp MoveFiles'ı çalıştırmaz; yolu bilgiden al
+        for d in info.get("requested_downloads") or []:
+            if d.get("filepath") and os.path.exists(d["filepath"]):
+                dosyalar.append(d["filepath"])
 
     if cozunurluk != SES_SECENEGI:
         for yol in dosyalar:
-            if adim:
-                adim("donusum")
-            mac_uyumlu_yap(yol)
+            if iptal and iptal():
+                raise IptalEdildi()
+            mac_uyumlu_yap(yol, donusum_ilerle, iptal, basladi=(lambda: adim("donusum")) if adim else None)
     return dosyalar
 
 
@@ -219,7 +361,7 @@ def main():
         info = (info.get("entries") or [None])[0] or info
 
     baslik = info.get("title") or "Video"
-    secenekler = dict(cozunurluk_secenekleri(info))
+    secenekler = {s["etiket"]: s for s in cozunurluk_secenekleri(info)}
     cz = listeden_sec("Çözünürlük", f"{baslik[:80]}\n\nÇözünürlük seç:", list(secenekler))
     if not cz:
         return
@@ -228,7 +370,8 @@ def main():
     _osa(f'display notification {_q(baslik[:100])} with title "İndirme başladı ({cz})" '
          'subtitle "Bitince haber vereceğim"')
     try:
-        dosyalar = indir(url, secenekler.get(cz) or cz, None)
+        sec = secenekler.get(cz) or {}
+        dosyalar = indir(url, cz if cz == SES_SECENEGI else sec, None)
     except Exception as e:
         bilgi_goster(f"İndirme başarısız oldu.\n\n{str(e)[:300]}")
         return
