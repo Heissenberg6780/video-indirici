@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Video İndirici</title>
+<style>
+  :root {
+    --gok-ust: #8FD3FF;
+    --gok-alt: #E3F6FF;
+    --kart: rgba(255,255,255,.78);
+    --yazi: #24405E;
+    --yazi-soluk: #6A86A3;
+    --turuncu: #FF9A2E;
+    --turuncu-koyu: #D9690B;
+    --pembe: #FF7FB0;
+    --yesil: #4CD58B;
+    --mor: #9B7BFF;
+    --sari: #FFD23F;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif;
+    color: var(--yazi);
+    background: linear-gradient(180deg, var(--gok-ust) 0%, #BDE7FF 45%, var(--gok-alt) 100%);
+    user-select: none; -webkit-user-select: none;
+    cursor: default;
+  }
+
+  /* ---------- gökyüzü: bulutlar ve tepeler ---------- */
+  .bulut {
+    position: absolute; background: #fff; border-radius: 999px; opacity: .9;
+    box-shadow: inset 0 -8px 14px rgba(140,190,230,.35);
+    animation: suzul linear infinite;
+  }
+  .bulut::before, .bulut::after {
+    content: ""; position: absolute; background: #fff; border-radius: 50%;
+    box-shadow: inset 0 -6px 10px rgba(140,190,230,.25);
+  }
+  .bulut::before { width: 55%; height: 160%; left: 14%; bottom: 20%; }
+  .bulut::after  { width: 40%; height: 120%; right: 12%; bottom: 25%; }
+  .b1 { width: 120px; height: 38px; top: 60px;  animation-duration: 46s; animation-delay: -10s; }
+  .b2 { width: 90px;  height: 28px; top: 150px; animation-duration: 60s; animation-delay: -35s; opacity: .7; }
+  .b3 { width: 150px; height: 44px; top: 18px;  animation-duration: 70s; animation-delay: -55s; opacity: .8; }
+  @keyframes suzul { from { transform: translateX(-200px); } to { transform: translateX(640px); } }
+
+  .tepe { position: absolute; border-radius: 50%; bottom: -260px; }
+  .t1 { width: 560px; height: 360px; left: -180px; background: radial-gradient(circle at 50% 18%, #8BE38F, #4CB862 60%); }
+  .t2 { width: 520px; height: 340px; right: -220px; bottom: -250px; background: radial-gradient(circle at 45% 15%, #A6EE8E, #5CC46A 60%); }
+
+  /* ---------- ana düzen ---------- */
+  .sahne { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; padding: 26px 22px 22px; }
+  h1 {
+    font-size: 30px; font-weight: 900; letter-spacing: .3px; color: #fff;
+    text-shadow: 0 3px 0 #3E9AD8, 0 6px 14px rgba(30,90,150,.35);
+    z-index: 2;
+  }
+
+  .maskot-alan { position: relative; width: 230px; height: 220px; margin-top: 14px; margin-bottom: 8px; z-index: 2; }
+  .maskot-alan svg { width: 100%; height: 100%; overflow: visible; }
+  .maskot-alan { transition: width .35s cubic-bezier(.2,1.3,.4,1), height .35s cubic-bezier(.2,1.3,.4,1), margin .35s; }
+  body[data-durum="secim"] .maskot-alan { width: 130px; height: 124px; margin-top: 2px; margin-bottom: 0; }
+
+  .kart {
+    position: relative; z-index: 3; width: 100%; margin-top: 4px;
+    background: var(--kart);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border-radius: 30px; padding: 22px 20px;
+    box-shadow: 0 2px 0 rgba(255,255,255,.9) inset, 0 -3px 0 rgba(120,170,210,.25) inset,
+                0 18px 40px rgba(40,100,160,.25), 0 4px 10px rgba(40,100,160,.12);
+  }
+  .panel { display: none; animation: belir .45s cubic-bezier(.2,1.4,.4,1); }
+  @keyframes belir { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
+  body[data-durum="bos"]         #p-bos,
+  body[data-durum="araniyor"]    #p-araniyor,
+  body[data-durum="secim"]       #p-secim,
+  body[data-durum="indiriliyor"] #p-indiriliyor,
+  body[data-durum="bitti"]       #p-bitti,
+  body[data-durum="hata"]        #p-hata { display: block; }
+
+  .baloncuk { font-size: 17px; font-weight: 800; text-align: center; margin-bottom: 14px; }
+  .alt-yazi { font-size: 13px; color: var(--yazi-soluk); text-align: center; line-height: 1.4; }
+
+  /* ---------- giriş ---------- */
+  .link-kutu {
+    display: flex; gap: 8px; background: #fff; border-radius: 20px; padding: 6px;
+    box-shadow: inset 0 3px 6px rgba(60,110,160,.18), 0 2px 0 rgba(255,255,255,.9);
+  }
+  .link-kutu input {
+    flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+    font: inherit; font-size: 15px; color: var(--yazi); padding: 10px 10px;
+    user-select: text; -webkit-user-select: text;
+  }
+  .link-kutu input::placeholder { color: #A5B9CC; }
+
+  /* ---------- şeker butonlar ---------- */
+  .btn {
+    --r1: #FFB651; --r2: var(--turuncu); --golge: var(--turuncu-koyu);
+    appearance: none; border: 0; cursor: pointer; font: inherit; font-weight: 900; color: #fff;
+    background: linear-gradient(180deg, var(--r1), var(--r2));
+    border-radius: 18px; padding: 13px 20px; font-size: 16px;
+    text-shadow: 0 1.5px 0 rgba(0,0,0,.18);
+    box-shadow: 0 5px 0 var(--golge), 0 10px 18px rgba(0,0,0,.15), inset 0 2px 0 rgba(255,255,255,.55);
+    transition: transform .08s, box-shadow .08s, filter .15s;
+    position: relative;
+  }
+  .btn::after {
+    content: ""; position: absolute; left: 10%; right: 10%; top: 4px; height: 38%;
+    border-radius: 12px; background: linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,0));
+    pointer-events: none;
+  }
+  .btn:hover { filter: brightness(1.06) saturate(1.05); }
+  .btn:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--golge), 0 4px 8px rgba(0,0,0,.12), inset 0 2px 0 rgba(255,255,255,.55); }
+  .btn.kucuk { padding: 10px 14px; font-size: 14px; border-radius: 15px; }
+  .btn.mavi  { --r1: #6CCBFF; --r2: #2E9BEA; --golge: #1C72B8; }
+  .btn.yesil { --r1: #7BE8A9; --r2: #35C276; --golge: #20914F; }
+  .btn.beyaz { --r1: #FFFFFF; --r2: #EEF5FB; --golge: #C3D5E6; color: var(--yazi); text-shadow: none; }
+  .btn.genis { width: 100%; margin-top: 14px; font-size: 18px; padding: 15px; }
+
+  /* ---------- arama ---------- */
+  .noktalar { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
+  .noktalar span { width: 12px; height: 12px; border-radius: 50%; background: var(--turuncu); animation: zipla 1s infinite ease-in-out; }
+  .noktalar span:nth-child(2) { background: var(--pembe); animation-delay: .15s; }
+  .noktalar span:nth-child(3) { background: var(--mor); animation-delay: .3s; }
+  @keyframes zipla { 0%,100% { transform: translateY(0); } 40% { transform: translateY(-10px); } }
+
+  /* ---------- seçim ---------- */
+  .video-bilgi { display: flex; gap: 14px; align-items: center; margin-bottom: 16px; }
+  .kapak {
+    width: 118px; height: 70px; border-radius: 16px; flex-shrink: 0; overflow: hidden;
+    background: linear-gradient(135deg, #CFE9FF, #A9D6FF);
+    border: 3px solid #fff; transform: rotate(-3deg);
+    box-shadow: 0 8px 16px rgba(40,90,140,.25);
+  }
+  .kapak img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .video-bilgi .ad { font-weight: 800; font-size: 14.5px; line-height: 1.3;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .video-bilgi .kanal { font-size: 12.5px; color: var(--yazi-soluk); margin-top: 3px; }
+
+  .secenekler { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; max-height: 214px; overflow-y: auto; padding: 4px 2px 10px; }
+  .secenekler::-webkit-scrollbar { width: 0; }
+  .secenek {
+    --r1: #FFFFFF; --r2: #F1F7FD; --golge: #C9DAEA;
+    border: 0; cursor: pointer; font: inherit; color: var(--yazi);
+    background: linear-gradient(180deg, var(--r1), var(--r2));
+    border-radius: 18px; padding: 12px 4px 10px; text-align: center;
+    box-shadow: 0 5px 0 var(--golge), 0 9px 14px rgba(40,90,140,.13), inset 0 2px 0 #fff;
+    transition: transform .08s, box-shadow .08s;
+    animation: patla .5s cubic-bezier(.2,1.6,.4,1) backwards;
+  }
+  .secenek:hover { transform: translateY(-2px); }
+  .secenek:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--golge), inset 0 2px 0 #fff; }
+  .secenek b { display: block; font-size: 21px; font-weight: 900; }
+  .secenek small { font-size: 11.5px; color: var(--yazi-soluk); font-weight: 700; }
+  .secenek.renk0 { --r1:#FFE08A; --r2:#FFC93C; --golge:#D99E10; }
+  .secenek.renk1 { --r1:#FFC0D9; --r2:#FF8DBA; --golge:#D95A8C; }
+  .secenek.renk2 { --r1:#C2B2FF; --r2:#9D84FF; --golge:#6E52D6; }
+  .secenek.renk0 b, .secenek.renk1 b, .secenek.renk2 b { color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.15); }
+  .secenek.renk0 small, .secenek.renk1 small, .secenek.renk2 small { color: rgba(255,255,255,.92); }
+  .secenek.ses { --r1:#9CEFC0; --r2:#4CD58B; --golge:#259A5C; }
+  .secenek.ses b, .secenek.ses small { color: #fff; }
+  @keyframes patla { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: scale(1); } }
+  .geri { display: block; margin: 10px auto 0; background: none; border: 0; font: inherit; font-size: 13px; color: var(--yazi-soluk); cursor: pointer; font-weight: 700; }
+  .geri:hover { color: var(--yazi); }
+
+  /* ---------- ilerleme ---------- */
+  .ray {
+    height: 30px; border-radius: 999px; background: #E3EEF8; overflow: hidden; position: relative;
+    box-shadow: inset 0 3px 6px rgba(60,110,160,.25), 0 2px 0 #fff;
+  }
+  .dolgu {
+    height: 100%; width: 0%; border-radius: 999px; position: relative;
+    background:
+      repeating-linear-gradient(-45deg, rgba(255,255,255,.28) 0 12px, rgba(255,255,255,0) 12px 24px),
+      linear-gradient(180deg, #FFC15E, #FF8A1F);
+    background-size: 34px 34px, 100% 100%;
+    animation: seritler 0.8s linear infinite;
+    box-shadow: inset 0 -3px 0 rgba(0,0,0,.12);
+    transition: width .35s ease;
+  }
+  .dolgu::after { content: ""; position: absolute; left: 8px; right: 8px; top: 4px; height: 7px; border-radius: 999px; background: rgba(255,255,255,.55); }
+  .dolgu.donusum { background: repeating-linear-gradient(-45deg, rgba(255,255,255,.28) 0 12px, rgba(255,255,255,0) 12px 24px), linear-gradient(180deg, #C2B2FF, #8D6FFF); background-size: 34px 34px, 100% 100%; }
+  @keyframes seritler { from { background-position: 0 0, 0 0; } to { background-position: 34px 0, 0 0; } }
+  .yuzde { font-size: 34px; font-weight: 900; text-align: center; margin: 12px 0 2px; color: var(--turuncu-koyu); }
+  .durum-satir { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--yazi-soluk); font-weight: 700; margin-top: 8px; }
+
+  /* ---------- bitti / hata ---------- */
+  .dosya-adi { font-size: 12.5px; color: var(--yazi-soluk); text-align: center; word-break: break-word; margin-bottom: 6px; }
+  .iki-btn { display: flex; gap: 10px; margin-top: 14px; }
+  .iki-btn .btn { flex: 1; }
+  .hata-detay { font-size: 11.5px; color: #A08A9A; text-align: center; margin-top: 6px; word-break: break-word; max-height: 48px; overflow: hidden; }
+
+  .konfeti { position: fixed; top: -20px; width: 10px; height: 14px; border-radius: 3px; z-index: 10; pointer-events: none; animation: dus linear forwards; }
+  @keyframes dus { to { transform: translateY(780px) rotate(720deg); } }
+
+  /* ---------- maskot animasyonları ---------- */
+  #golge { transform-origin: 100px 182px; animation: golgeNefes 2.4s ease-in-out infinite; }
+  #govde { transform-origin: 100px 180px; animation: nefes 2.4s ease-in-out infinite; }
+  @keyframes nefes { 0%,100% { transform: scale(1,1); } 50% { transform: scale(1.025,.975); } }
+  @keyframes golgeNefes { 0%,100% { transform: scale(1); } 50% { transform: scale(1.04); } }
+
+  .goz-kapak { transform-box: fill-box; transform-origin: center top; transform: scaleY(0); animation: kirp 4.2s infinite; }
+  @keyframes kirp { 0%,92%,100% { transform: scaleY(0); } 95% { transform: scaleY(1); } }
+
+  #sag-kol { transform-origin: 160px 124px; animation: elSalla 1.4s ease-in-out infinite; }
+  @keyframes elSalla { 0%,100% { transform: rotate(0); } 50% { transform: rotate(-28deg); } }
+
+  #anten-top { transform-origin: 100px 34px; animation: sallan 2s ease-in-out infinite; }
+  @keyframes sallan { 0%,100% { transform: rotate(-8deg); } 50% { transform: rotate(8deg); } }
+
+  .agiz { display: none; }
+  body[data-durum="bos"] #agiz-gulus, body[data-durum="secim"] #agiz-gulus { display: inline; }
+  body[data-durum="araniyor"] #agiz-o, body[data-durum="indiriliyor"] #agiz-o { display: inline; }
+  body[data-durum="bitti"] #agiz-kahkaha { display: inline; }
+  body[data-durum="hata"] #agiz-uzgun { display: inline; }
+
+  body:not([data-durum="bos"]):not([data-durum="bitti"]) #sag-kol { animation: none; }
+  body[data-durum="araniyor"] #gozbebekleri { animation: etrafaBak 1.6s ease-in-out infinite; }
+  @keyframes etrafaBak { 0%,100% { transform: translateX(-4px); } 50% { transform: translateX(4px); } }
+
+  body[data-durum="indiriliyor"] #govde,
+  body[data-durum="bitti"] #govde { animation: hoplama .6s ease-in-out infinite; }
+  body[data-durum="indiriliyor"] #golge,
+  body[data-durum="bitti"] #golge { animation: golgeHop .6s ease-in-out infinite; }
+  @keyframes hoplama {
+    0%,100% { transform: translateY(0) scale(1.06,.94); }
+    30%     { transform: translateY(-18px) scale(.96,1.05); }
+    55%     { transform: translateY(-22px) scale(1,1); }
+  }
+  @keyframes golgeHop { 0%,100% { transform: scale(1); opacity: .35; } 50% { transform: scale(.7); opacity: .2; } }
+  body[data-durum="bitti"] #govde { animation-duration: .5s; }
+  body[data-durum="hata"] #govde { animation: titre 2.4s ease-in-out infinite; }
+  @keyframes titre { 0%,100% { transform: rotate(0); } 25% { transform: rotate(-3deg); } 75% { transform: rotate(3deg); } }
+  #yanaklar { transition: opacity .3s; }
+  body[data-durum="hata"] #yanaklar { opacity: .25; }
+  #ter { display: none; }
+  body[data-durum="hata"] #ter { display: inline; }
+</style>
+</head>
+<body data-durum="bos">
+  <div class="bulut b1"></div><div class="bulut b2"></div><div class="bulut b3"></div>
+  <div class="tepe t1"></div><div class="tepe t2"></div>
+
+  <div class="sahne">
+    <h1>Video İndirici</h1>
+
+    <div class="maskot-alan">
+      <svg viewBox="0 0 200 200" aria-label="Pıtır">
+        <defs>
+          <radialGradient id="gGovde" cx="38%" cy="30%" r="75%">
+            <stop offset="0" stop-color="#B9F0FF"/>
+            <stop offset=".45" stop-color="#5BC7F7"/>
+            <stop offset="1" stop-color="#1F7FCF"/>
+          </radialGradient>
+          <radialGradient id="gKarin" cx="45%" cy="35%" r="70%">
+            <stop offset="0" stop-color="#FFFFFF"/>
+            <stop offset="1" stop-color="#D3F1FF"/>
+          </radialGradient>
+          <radialGradient id="gAyak" cx="40%" cy="30%" r="80%">
+            <stop offset="0" stop-color="#5DBEF5"/>
+            <stop offset="1" stop-color="#16609F"/>
+          </radialGradient>
+          <radialGradient id="gGoz" cx="45%" cy="35%" r="70%">
+            <stop offset="0" stop-color="#FFFFFF"/>
+            <stop offset="1" stop-color="#DDE8F2"/>
+          </radialGradient>
+          <radialGradient id="gBebek" cx="40%" cy="35%" r="70%">
+            <stop offset="0" stop-color="#5A3A2A"/>
+            <stop offset=".6" stop-color="#2A160E"/>
+            <stop offset="1" stop-color="#120804"/>
+          </radialGradient>
+          <radialGradient id="gYildiz" cx="40%" cy="35%" r="70%">
+            <stop offset="0" stop-color="#FFF6B8"/>
+            <stop offset=".5" stop-color="#FFD23F"/>
+            <stop offset="1" stop-color="#F2A100"/>
+          </radialGradient>
+          <radialGradient id="gParilti" cx="50%" cy="50%" r="50%">
+            <stop offset="0" stop-color="#FFE97A" stop-opacity=".9"/>
+            <stop offset="1" stop-color="#FFE97A" stop-opacity="0"/>
+          </radialGradient>
+          <filter id="yumusak" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.4"/></filter>
+        </defs>
+
+        <ellipse id="golge" cx="100" cy="184" rx="52" ry="9" fill="#1E5F8F" opacity=".3"/>
+
+        <g id="govde">
+          <!-- anten -->
+          <g id="anten-top">
+            <path d="M100 58 Q96 44 100 34" stroke="#2C8BD6" stroke-width="5" fill="none" stroke-linecap="round"/>
+            <circle cx="100" cy="28" r="16" fill="url(#gParilti)"/>
+            <path d="M100 17 L103.6 24.6 L111.8 25.4 L105.6 30.8 L107.4 38.8 L100 34.6 L92.6 38.8 L94.4 30.8 L88.2 25.4 L96.4 24.6 Z"
+                  fill="url(#gYildiz)" stroke="#E89400" stroke-width="1.2" stroke-linejoin="round"/>
+            <ellipse cx="97" cy="24" rx="2.4" ry="1.6" fill="#fff" opacity=".85"/>
+          </g>
+
+          <!-- ayaklar -->
+          <ellipse cx="74"  cy="174" rx="20" ry="11" fill="url(#gAyak)"/>
+          <ellipse cx="126" cy="174" rx="20" ry="11" fill="url(#gAyak)"/>
+
+          <!-- sol kol -->
+          <ellipse cx="44" cy="128" rx="13" ry="20" fill="url(#gAyak)" transform="rotate(22 44 128)"/>
+
+          <!-- gövde -->
+          <path d="M100 52 C146 52 170 88 168 128 C166 160 138 178 100 178 C62 178 34 160 32 128 C30 88 54 52 100 52 Z" fill="url(#gGovde)"/>
+          <ellipse cx="100" cy="142" rx="42" ry="30" fill="url(#gKarin)" opacity=".95"/>
+          <ellipse cx="72" cy="76" rx="20" ry="10" fill="#fff" opacity=".55" transform="rotate(-24 72 76)"/>
+          <ellipse cx="62" cy="92" rx="5" ry="3.5" fill="#fff" opacity=".6"/>
+
+          <!-- sağ kol (el sallar) -->
+          <g id="sag-kol">
+            <ellipse cx="172" cy="108" rx="12" ry="19" fill="url(#gAyak)" transform="rotate(-40 172 108)"/>
+            <ellipse cx="177" cy="100" rx="4" ry="2.4" fill="#fff" opacity=".45" transform="rotate(-40 177 100)"/>
+          </g>
+
+          <!-- gözler -->
+          <ellipse cx="78"  cy="104" rx="19" ry="21" fill="url(#gGoz)" stroke="#1B6CB0" stroke-opacity=".25" stroke-width="1.5"/>
+          <ellipse cx="122" cy="104" rx="19" ry="21" fill="url(#gGoz)" stroke="#1B6CB0" stroke-opacity=".25" stroke-width="1.5"/>
+          <g id="gozbebekleri">
+            <circle cx="81"  cy="107" r="11" fill="url(#gBebek)"/>
+            <circle cx="119" cy="107" r="11" fill="url(#gBebek)"/>
+            <circle cx="85"  cy="102" r="4.2" fill="#fff"/>
+            <circle cx="123" cy="102" r="4.2" fill="#fff"/>
+            <circle cx="78"  cy="111" r="1.8" fill="#fff" opacity=".85"/>
+            <circle cx="116" cy="111" r="1.8" fill="#fff" opacity=".85"/>
+          </g>
+          <ellipse class="goz-kapak" cx="78"  cy="104" rx="20" ry="22" fill="#4CB8F0"/>
+          <ellipse class="goz-kapak" cx="122" cy="104" rx="20" ry="22" fill="#4CB8F0"/>
+
+          <!-- yanaklar -->
+          <g id="yanaklar" filter="url(#yumusak)">
+            <ellipse cx="58"  cy="128" rx="10" ry="6" fill="#FF8FB8" opacity=".75"/>
+            <ellipse cx="142" cy="128" rx="10" ry="6" fill="#FF8FB8" opacity=".75"/>
+          </g>
+
+          <!-- ağızlar -->
+          <g class="agiz" id="agiz-gulus">
+            <path d="M88 130 Q100 142 112 130" stroke="#163A5C" stroke-width="4" fill="none" stroke-linecap="round"/>
+          </g>
+          <g class="agiz" id="agiz-o">
+            <ellipse cx="100" cy="134" rx="6.5" ry="7.5" fill="#163A5C"/>
+            <ellipse cx="100" cy="137" rx="4" ry="3" fill="#FF7A8A"/>
+          </g>
+          <g class="agiz" id="agiz-kahkaha">
+            <path d="M84 128 Q100 152 116 128 Z" fill="#163A5C" stroke="#163A5C" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M92 140 Q100 147 108 140 Q100 136 92 140 Z" fill="#FF7A8A"/>
+          </g>
+          <g class="agiz" id="agiz-uzgun">
+            <path d="M89 138 Q100 128 111 138" stroke="#163A5C" stroke-width="4" fill="none" stroke-linecap="round"/>
+          </g>
+          <path id="ter" d="M150 78 Q146 88 150 92 Q154 88 150 78 Z" fill="#BDEBFF" stroke="#4BA7E0" stroke-width="1.2"/>
+        </g>
+      </svg>
+    </div>
+
+    <div class="kart">
+      <!-- 1: link -->
+      <section class="panel" id="p-bos">
+        <div class="baloncuk">Merhaba! Hangi videoyu indirelim? 🎬</div>
+        <div class="link-kutu">
+          <input id="link" type="text" placeholder="Linki buraya yapıştır…" spellcheck="false" autocomplete="off">
+          <button class="btn kucuk mavi" id="yapistir">Yapıştır</button>
+        </div>
+        <button class="btn genis" id="ara">Hadi bakalım!</button>
+        <p class="alt-yazi" style="margin-top:14px">YouTube, Instagram, TikTok, X ve daha fazlası</p>
+      </section>
+
+      <!-- 2: aranıyor -->
+      <section class="panel" id="p-araniyor">
+        <div class="baloncuk">Videoya bakıyorum…</div>
+        <div class="noktalar"><span></span><span></span><span></span></div>
+      </section>
+
+      <!-- 3: seçim -->
+      <section class="panel" id="p-secim">
+        <div class="video-bilgi">
+          <div class="kapak"><img id="kapak" alt=""></div>
+          <div>
+            <div class="ad" id="ad"></div>
+            <div class="kanal" id="kanal"></div>
+          </div>
+        </div>
+        <div class="baloncuk" style="margin-bottom:10px">Hangi kalitede olsun?</div>
+        <div class="secenekler" id="secenekler"></div>
+        <button class="geri" id="geri1">← Başka link</button>
+      </section>
+
+      <!-- 4: indiriliyor -->
+      <section class="panel" id="p-indiriliyor">
+        <div class="baloncuk" id="asama-yazi">İndiriyorum, az kaldı!</div>
+        <div class="ray"><div class="dolgu" id="dolgu"></div></div>
+        <div class="yuzde" id="yuzde">%0</div>
+        <div class="durum-satir"><span id="hiz">—</span><span id="kalan">—</span></div>
+      </section>
+
+      <!-- 5: bitti -->
+      <section class="panel" id="p-bitti">
+        <div class="baloncuk">Yaşasın, video hazır! 🎉</div>
+        <div class="dosya-adi" id="dosya-adi"></div>
+        <div class="iki-btn">
+          <button class="btn yesil" id="goster">Videoyu göster</button>
+          <button class="btn beyaz" id="yeni">Yeni video</button>
+        </div>
+      </section>
+
+      <!-- 6: hata -->
+      <section class="panel" id="p-hata">
+        <div class="baloncuk" id="hata-yazi">Eyvah, bir şeyler ters gitti.</div>
+        <div class="hata-detay" id="hata-detay"></div>
+        <div class="iki-btn">
+          <button class="btn" id="tekrar">Tekrar dene</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const durum = (d) => { document.body.dataset.durum = d; };
+  let api = null;
+  window.addEventListener('pywebviewready', () => { api = window.pywebview.api; });
+
+  function hiziYaz(b) {
+    if (!b) return '—';
+    if (b > 1048576) return (b / 1048576).toFixed(1) + ' MB/sn';
+    return Math.round(b / 1024) + ' KB/sn';
+  }
+  function sureYaz(s) {
+    if (s === null || s === undefined) return '—';
+    if (s < 60) return s + ' sn kaldı';
+    return Math.floor(s / 60) + ' dk ' + (s % 60) + ' sn kaldı';
+  }
+
+  $('yapistir').onclick = async () => {
+    if (!api) return;
+    $('link').value = await api.yapistir();
+    $('link').focus();
+  };
+  $('link').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('ara').click(); });
+
+  $('ara').onclick = async () => {
+    const url = $('link').value.trim();
+    if (!url) { $('link').focus(); return; }
+    if (!api) return;
+    durum('araniyor');
+    const sonuc = await api.bilgi_al(url);
+    if (sonuc.hata) { hataGoster(sonuc.hata, sonuc.detay || ''); return; }
+    $('ad').textContent = sonuc.baslik;
+    $('kanal').textContent = [sonuc.kanal, sonuc.sure].filter(Boolean).join(' · ');
+    $('kapak').src = sonuc.kapak || '';
+    $('kapak').style.visibility = sonuc.kapak ? 'visible' : 'hidden';
+    const kutu = $('secenekler');
+    kutu.innerHTML = '';
+    sonuc.secenekler.forEach((s, i) => {
+      const b = document.createElement('button');
+      const sesMi = s.kucuk === 'Sadece ses';
+      b.className = 'secenek ' + (sesMi ? 'ses' : (i < 3 ? 'renk' + i : ''));
+      b.style.animationDelay = (i * 0.05) + 's';
+      b.innerHTML = '<b></b><small></small>';
+      b.querySelector('b').textContent = s.buyuk;
+      b.querySelector('small').textContent = s.kucuk;
+      b.onclick = () => indirmeyeBasla(s.deger);
+      kutu.appendChild(b);
+    });
+    durum('secim');
+  };
+
+  function indirmeyeBasla(deger) {
+    $('dolgu').style.width = '0%';
+    $('dolgu').classList.remove('donusum');
+    $('yuzde').textContent = '%0';
+    $('hiz').textContent = '—'; $('kalan').textContent = '—';
+    $('asama-yazi').textContent = 'İndiriyorum, az kaldı!';
+    durum('indiriliyor');
+    api.indir(deger);
+  }
+
+  window.ilerleme = (yuzde, hiz, kalan, parca) => {
+    $('dolgu').style.width = yuzde + '%';
+    $('yuzde').textContent = '%' + Math.floor(yuzde);
+    $('hiz').textContent = hiziYaz(hiz);
+    $('kalan').textContent = sureYaz(kalan);
+    $('asama-yazi').textContent = parca > 1 ? 'Şimdi sesi alıyorum…' : 'Görüntüyü indiriyorum…';
+  };
+  window.asama = (ad) => {
+    if (ad === 'donusum') {
+      $('dolgu').classList.add('donusum');
+      $('dolgu').style.width = '100%';
+      $('yuzde').textContent = '✨';
+      $('hiz').textContent = 'Mac için hazırlıyorum';
+      $('kalan').textContent = 'biraz sürebilir';
+      $('asama-yazi').textContent = 'Son rötuşlar…';
+    }
+  };
+  window.bitti = (dosya) => {
+    $('dosya-adi').textContent = dosya;
+    durum('bitti');
+    konfeti();
+  };
+  window.hataGoster = (yazi, detay) => {
+    $('hata-yazi').textContent = yazi;
+    $('hata-detay').textContent = detay || '';
+    durum('hata');
+  };
+
+  $('goster').onclick = () => api && api.finderda_goster();
+  $('yeni').onclick = () => { $('link').value = ''; durum('bos'); $('link').focus(); };
+  $('tekrar').onclick = () => durum('bos');
+  $('geri1').onclick = () => durum('bos');
+
+  function konfeti() {
+    const renkler = ['#FF9A2E', '#FF7FB0', '#4CD58B', '#9B7BFF', '#FFD23F', '#5BC7F7'];
+    for (let i = 0; i < 60; i++) {
+      const k = document.createElement('div');
+      k.className = 'konfeti';
+      k.style.left = Math.random() * 100 + 'vw';
+      k.style.background = renkler[i % renkler.length];
+      k.style.animationDuration = (1.8 + Math.random() * 1.6) + 's';
+      k.style.animationDelay = (Math.random() * 0.5) + 's';
+      k.style.transform = 'rotate(' + Math.random() * 360 + 'deg)';
+      document.body.appendChild(k);
+      setTimeout(() => k.remove(), 4200);
+    }
+  }
+</script>
+</body>
+</html>
