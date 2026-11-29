@@ -235,9 +235,27 @@
   body[data-durum="hata"] #yanaklar { opacity: .25; }
   #ter { display: none; }
   body[data-durum="hata"] #ter { display: inline; }
+
+  /* ---------- güncelleme ---------- */
+  .guncel {
+    position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); z-index: 20;
+    display: none; align-items: center; gap: 8px; white-space: nowrap;
+    background: #fff; color: var(--yazi); font-size: 12.5px; font-weight: 800;
+    padding: 6px 6px 6px 14px; border-radius: 999px;
+    box-shadow: 0 6px 16px rgba(40,90,140,.25);
+  }
+  .guncel.acik { display: flex; }
+  .guncel .btn { padding: 6px 12px; font-size: 12.5px; border-radius: 999px; box-shadow: 0 3px 0 var(--golge); }
+  .guncel .btn:disabled { filter: grayscale(.4); cursor: default; }
+  .surum-yazi { position: fixed; right: 10px; bottom: 6px; z-index: 20; font-size: 10.5px; font-weight: 700; color: rgba(36,64,94,.45); }
 </style>
 </head>
 <body data-durum="bos">
+  <div class="guncel" id="guncel">
+    <span id="guncel-yazi">Yeni sürüm var!</span>
+    <button class="btn yesil" id="guncelle-btn">Güncelle</button>
+  </div>
+  <div class="surum-yazi" id="surum-yazi"></div>
   <div class="bulut b1"></div><div class="bulut b2"></div><div class="bulut b3"></div>
   <div class="tepe t1"></div><div class="tepe t2"></div>
 
@@ -417,7 +435,27 @@
   const $ = (id) => document.getElementById(id);
   const durum = (d) => { document.body.dataset.durum = d; };
   let api = null;
-  window.addEventListener('pywebviewready', () => { api = window.pywebview.api; });
+  window.addEventListener('pywebviewready', async () => {
+    api = window.pywebview.api;
+    $('surum-yazi').textContent = 'v' + await api.surum();
+    const yeni = await api.guncelleme_kontrol();
+    if (yeni) {
+      $('guncel-yazi').textContent = 'Yeni sürüm var: v' + yeni.surum;
+      $('guncel').classList.add('acik');
+    }
+  });
+  $('guncelle-btn').onclick = () => {
+    $('guncelle-btn').disabled = true;
+    $('guncelle-btn').textContent = 'İndiriliyor…';
+    $('guncel-yazi').textContent = 'Güncelleniyor, uygulama kendini yeniden açacak';
+    api.guncelle();
+  };
+  window.guncellemeHatasi = (yazi) => {
+    $('guncelle-btn').disabled = false;
+    $('guncelle-btn').textContent = 'Tekrar dene';
+    $('guncel-yazi').textContent = 'Olmadı 😕';
+    hataGoster('Güncelleme yapılamadı.', yazi);
+  };
 
   function hiziYaz(b) {
     if (!b) return '—';

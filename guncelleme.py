@@ -1,0 +1,159 @@
+"""Güncellemeler.
+
+1) yt-dlp: Paketlenmiş uygulamada açılışta arka planda en yeni yt-dlp indirilir
+   (~/Library/Application Support/Video İndirici/yt-dlp.zip) ve bir sonraki
+   açılışta kullanılır. Böylece siteler değişince yeni uygulama sürümü gerekmez.
+2) Uygulama: GitHub'daki son sürüm (surum.REPO) kontrol edilir; daha yeniyse
+   arayüzde "Güncelle" çıkar, tıklanınca uygulama kendini yeniler ve yeniden açılır.
+"""
+import json
+import os
+import shutil
+import ssl
+import subprocess
+import sys
+import tempfile
+import urllib.request
+
+import certifi
+
+from surum import REPO, SURUM
+
+DESTEK = os.path.expanduser("~/Library/Application Support/Video İndirici")
+YTDLP_ZIP = os.path.join(DESTEK, "yt-dlp.zip")
+ZIP_ADI = "VideoIndirici.zip"
+_SSL = ssl.create_default_context(cafile=certifi.where())
+
+
+def _log(*a):
+    print("[guncelleme]", *a, flush=True)
+
+
+def paket_mi():
+    """Paketlenmiş .app içinden mi çalışıyoruz (geliştirme klasörü değil)?"""
+    return "/Contents/Resources/" in sys.executable
+
+
+def app_yolu():
+    yol = sys.executable
+    i = yol.find(".app/Contents/")
+    return yol[: i + 4] if i != -1 else None
+
+
+def _surum_tuple(s):
+    parcalar = []
+    for p in s.lstrip("vV").split("."):
+        sayi = "".join(ch for ch in p if ch.isdigit())
+        parcalar.append(int(sayi) if sayi else 0)
+    return tuple(parcalar)
+
+
+def _getir(url, zaman=15):
+    istek = urllib.request.Request(url, headers={"User-Agent": "Video-Indirici/" + SURUM,
+                                                 "Accept": "application/vnd.github+json"})
+    return urllib.request.urlopen(istek, timeout=zaman, context=_SSL)
+
+
+def _indir(url, hedef, zaman=60):
+    with _getir(url, zaman) as yanit, open(hedef, "wb") as f:
+        shutil.copyfileobj(yanit, f)
+
+
+# ---------- yt-dlp ----------
+
+def guncel_ytdlp_yukle():
+    """yt_dlp import edilmeden ÖNCE çağrılmalı: indirilmiş yeni yt-dlp varsa onu öne alır."""
+    if paket_mi() and os.path.isfile(YTDLP_ZIP):
+        sys.path.insert(0, YTDLP_ZIP)
+
+
+def ytdlp_guncelle():
+    """Arka planda çalışır. Daha yeni yt-dlp varsa indirir, denetler, sonraki açılış için yerine koyar."""
+    if not paket_mi():
+        return
+    try:
+        import yt_dlp.version
+        mevcut = yt_dlp.version.__version__
+        with _getir("https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest") as y:
+            son = json.load(y)["tag_name"]
+        if _surum_tuple(son) <= _surum_tuple(mevcut):
+            return
+        os.makedirs(DESTEK, exist_ok=True)
+        gecici = YTDLP_ZIP + ".yeni"
+        _indir(f"https://github.com/yt-dlp/yt-dlp/releases/download/{son}/yt-dlp", gecici, 120)
+        # Bozuk dosyayı devreye almamak için önce ayrı bir süreçte içe aktarmayı dene
+        kod = ("import sys; sys.path.insert(0, sys.argv[1]); import yt_dlp, yt_dlp.version; "
+               "print(yt_dlp.version.__version__)")
+        r = subprocess.run([sys.executable, "-c", kod, gecici], capture_output=True, text=True, timeout=60)
+        if r.returncode == 0 and r.stdout.strip() == son:
+            os.replace(gecici, YTDLP_ZIP)
+            _log("yt-dlp", mevcut, "->", son, "(sonraki açılışta)")
+        else:
+            os.remove(gecici)
+            _log("yt-dlp denetimi başarısız:", r.stderr[-300:])
+    except Exception as e:
+        _log("yt-dlp güncellenemedi:", e)
+
+
+# ---------- uygulama ----------
+
+def yeni_surum():
+    """Daha yeni sürüm varsa {"surum", "notlar", "url"} döndürür, yoksa None."""
+    if not REPO:
+        return None
+    try:
+        with _getir(f"https://api.github.com/repos/{REPO}/releases/latest") as y:
+            veri = json.load(y)
+        etiket = veri.get("tag_name", "")
+        if _surum_tuple(etiket) <= _surum_tuple(SURUM):
+            return None
+        url = next((a["browser_download_url"] for a in veri.get("assets", []) if a["name"] == ZIP_ADI), None)
+        if not url:
+            return None
+        return {"surum": etiket.lstrip("vV"), "notlar": (veri.get("body") or "")[:400], "url": url}
+    except Exception as e:
+        _log("sürüm kontrolü yapılamadı:", e)
+        return None
+
+
+def uygulamayi_guncelle(url):
+    """Yeni sürümü indirip açar, eski uygulamayı kapanınca yenisiyle değiştiren betiği başlatır.
+    Başarılıysa None, değilse kullanıcıya gösterilecek hata metni döndürür. Sonrasında pencere kapatılmalı."""
+    eski = app_yolu()
+    if not paket_mi() or not eski:
+        return "Güncelleme sadece paketlenmiş uygulamada çalışır."
+    if "/AppTranslocation/" in eski:
+        return "Önce uygulamayı Finder'da Uygulamalar klasörüne sürükle, oradan aç ve tekrar dene."
+    if not os.access(os.path.dirname(eski), os.W_OK):
+        return "Uygulamanın bulunduğu klasöre yazılamıyor."
+    try:
+        klasor = tempfile.mkdtemp(prefix="video-indirici-")
+        zip_yol = os.path.join(klasor, ZIP_ADI)
+        _indir(url, zip_yol, 600)
+        subprocess.run(["ditto", "-x", "-k", zip_yol, klasor], check=True)
+        yeni = next((os.path.join(klasor, a) for a in os.listdir(klasor) if a.endswith(".app")), None)
+        if not yeni:
+            return "İndirilen dosyada uygulama bulunamadı."
+        subprocess.run(["xattr", "-dr", "com.apple.quarantine", yeni])
+        betik = os.path.join(klasor, "degistir.sh")
+        with open(betik, "w") as f:
+            f.write(f"""#!/bin/bash
+while kill -0 {os.getpid()} 2>/dev/null; do sleep 0.3; done
+YEDEK={_q(klasor + '/eski.app')}
+if mv {_q(eski)} "$YEDEK" && mv {_q(yeni)} {_q(eski)}; then
+  rm -rf "$YEDEK"
+else
+  [ -d "$YEDEK" ] && [ ! -d {_q(eski)} ] && mv "$YEDEK" {_q(eski)}
+fi
+open {_q(eski)}
+""")
+        subprocess.Popen(["/bin/bash", betik], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return None
+    except Exception as e:
+        _log("uygulama güncellenemedi:", e)
+        return "Güncelleme indirilemedi. İnternet bağlantını kontrol edip tekrar dene."
+
+
+def _q(s):
+    return "'" + s.replace("'", "'\\''") + "'"

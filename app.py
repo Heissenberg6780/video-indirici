@@ -1,12 +1,18 @@
 """Video İndirici: şirin arayüzlü masaüstü uygulaması (pywebview)."""
+import json
 import os
 import subprocess
 import threading
+
+import guncelleme
+
+guncelleme.guncel_ytdlp_yukle()  # yt_dlp'den önce: indirilmiş yeni yt-dlp varsa onu kullan
 
 import webview
 import yt_dlp
 
 import secimli_indir as s
+from surum import SURUM
 
 DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -91,7 +97,27 @@ class Api:
             subprocess.run(["open", "-R", self.son_dosya])
 
     def klasoru_ac(self):
+        os.makedirs(s.OUT, exist_ok=True)
         subprocess.run(["open", s.OUT])
+
+    # ---------- güncelleme ----------
+
+    def surum(self):
+        return SURUM
+
+    def guncelleme_kontrol(self):
+        self.yeni = guncelleme.yeni_surum()
+        return self.yeni
+
+    def guncelle(self):
+        threading.Thread(target=self._guncelle, daemon=True).start()
+
+    def _guncelle(self):
+        hata = guncelleme.uygulamayi_guncelle(self.yeni["url"]) if getattr(self, "yeni", None) else "Güncelleme bulunamadı."
+        if hata:
+            self._js(f"guncellemeHatasi({json.dumps(hata)})")
+        else:
+            self.pencere.destroy()  # kapanınca betik yeni sürümü yerine koyup açar
 
 
 if __name__ == "__main__":
@@ -102,4 +128,5 @@ if __name__ == "__main__":
         "Video İndirici", html=html, js_api=api,
         width=460, height=720, resizable=False, background_color="#BDE7FF",
     )
+    threading.Thread(target=guncelleme.ytdlp_guncelle, daemon=True).start()
     webview.start()

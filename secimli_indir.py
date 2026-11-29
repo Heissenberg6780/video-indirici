@@ -13,10 +13,11 @@ import imageio_ffmpeg
 import yt_dlp
 
 DIR = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(DIR, "Videolar")
+# İndirilenler klasörü (paylaşılan uygulamada da çalışsın diye proje klasörü değil)
+OUT = os.path.join(os.path.expanduser("~/Downloads"), "Video İndirici")
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
-# YouTube için gereken deno bu klasörün .venv'inde
-os.environ["PATH"] = os.path.join(DIR, ".venv", "bin") + os.pathsep + os.environ.get("PATH", "")
+# YouTube için gereken deno, çalışan Python'un yanında (.venv/bin ya da .app içindeki python/bin)
+os.environ["PATH"] = os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
 
 DIL_ADLARI = {
     "tr": "Türkçe", "en": "İngilizce", "de": "Almanca", "fr": "Fransızca",
