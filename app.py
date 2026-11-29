@@ -43,14 +43,15 @@ class Api:
             info = (info.get("entries") or [None])[0] or info
         self.url = info.get("webpage_url") or url
         secenekler = []
-        for etiket in s.cozunurlukler(info):
+        for etiket, yukseklik in s.cozunurluk_secenekleri(info):
+            deger = yukseklik or etiket  # indirmede gerçek yükseklik kullanılır (ör. 1080p sinema videosu = 800)
             if etiket == s.SES_SECENEGI:
                 secenekler.append({"deger": etiket, "buyuk": "♪", "kucuk": "Sadece ses"})
             elif "(" in etiket:
-                secenekler.append({"deger": etiket, "buyuk": etiket.split("(")[1].rstrip(")"),
+                secenekler.append({"deger": deger, "buyuk": etiket.split("(")[1].rstrip(")"),
                                    "kucuk": etiket.split(" ")[0]})
             else:
-                secenekler.append({"deger": etiket, "buyuk": etiket, "kucuk": ""})
+                secenekler.append({"deger": deger, "buyuk": etiket, "kucuk": ""})
         return {
             "baslik": info.get("title") or "Video",
             "kanal": info.get("uploader") or info.get("channel") or "",

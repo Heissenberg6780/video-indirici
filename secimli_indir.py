@@ -64,20 +64,38 @@ def bilgi_goster(mesaj):
 
 # ---------- seçenekleri hazırlama ----------
 
+STANDART = [144, 240, 360, 480, 720, 1080, 1440, 2160, 4320]
+EKLER = {4320: " (8K)", 2160: " (4K)", 1440: " (2K)", 1080: " (Full HD)", 720: " (HD)"}
+
+
+def kalite_sinifi(genislik, yukseklik):
+    """YouTube'un kalite adı: geniş (sinema) videolarda genişliğe, dikey videolarda kısa kenara bakılır.
+    Ör. 1920x800 -> 1080, 1280x534 -> 720, dikey 1080x1920 -> 1080."""
+    if not genislik:
+        return yukseklik
+    kisa, uzun = min(genislik, yukseklik), max(genislik, yukseklik)
+    esdeger = max(kisa, round(uzun * 9 / 16))
+    return min(STANDART, key=lambda st: abs(st - esdeger))
+
+
+def cozunurluk_secenekleri(info):
+    """[(etiket, gerçek_yükseklik)] listesi, en iyi kalite önce. Sesin yüksekliği None."""
+    siniflar = {}
+    for f in info.get("formats") or []:
+        h = f.get("height")
+        if not h or f.get("vcodec") in (None, "none"):
+            continue
+        sinif = kalite_sinifi(f.get("width"), h)
+        siniflar[sinif] = max(siniflar.get(sinif, 0), h)
+    secenekler = [(f"{sinif}p{EKLER.get(sinif, '')}", h) for sinif, h in sorted(siniflar.items(), reverse=True)]
+    if not secenekler:
+        secenekler.append(("En iyi kalite", None))
+    secenekler.append((SES_SECENEGI, None))
+    return secenekler
+
+
 def cozunurlukler(info):
-    yukseklikler = sorted(
-        {f["height"] for f in info.get("formats") or []
-         if f.get("height") and f.get("vcodec") not in (None, "none")},
-        reverse=True,
-    )
-    etiketler = []
-    for h in yukseklikler:
-        ek = {4320: " (8K)", 2160: " (4K)", 1440: " (2K)", 1080: " (Full HD)", 720: " (HD)"}.get(h, "")
-        etiketler.append(f"{h}p{ek}")
-    if not etiketler:
-        etiketler.append("En iyi kalite")
-    etiketler.append(SES_SECENEGI)
-    return etiketler
+    return [etiket for etiket, _ in cozunurluk_secenekleri(info)]
 
 
 def _dil_adi(kod):
@@ -151,8 +169,13 @@ def indir(url, cozunurluk, altyazi, hooks=None, adim=None):
         ayar["postprocessors"].append(
             {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"})
     else:
-        m = re.match(r"(\d+)p", cozunurluk)
-        sinir = f"[height<={m.group(1)}]" if m else ""
+        # cozunurluk: gerçek yükseklik (int, arayüzden) ya da "1080p (Full HD)" gibi etiket
+        if isinstance(cozunurluk, int):
+            h = cozunurluk
+        else:
+            m = re.match(r"(\d+)p", str(cozunurluk))
+            h = int(m.group(1)) if m else None
+        sinir = f"[height<={h}]" if h else ""
         ayar["format"] = f"bv*{sinir}+ba/b{sinir}/bv*+ba/b"
         ayar["format_sort"] = ["res", "fps", "vcodec:h264", "acodec:aac"]
         ayar["merge_output_format"] = "mp4"
@@ -196,7 +219,8 @@ def main():
         info = (info.get("entries") or [None])[0] or info
 
     baslik = info.get("title") or "Video"
-    cz = listeden_sec("Çözünürlük", f"{baslik[:80]}\n\nÇözünürlük seç:", cozunurlukler(info))
+    secenekler = dict(cozunurluk_secenekleri(info))
+    cz = listeden_sec("Çözünürlük", f"{baslik[:80]}\n\nÇözünürlük seç:", list(secenekler))
     if not cz:
         return
 
@@ -204,7 +228,7 @@ def main():
     _osa(f'display notification {_q(baslik[:100])} with title "İndirme başladı ({cz})" '
          'subtitle "Bitince haber vereceğim"')
     try:
-        dosyalar = indir(url, cz, None)
+        dosyalar = indir(url, secenekler.get(cz) or cz, None)
     except Exception as e:
         bilgi_goster(f"İndirme başarısız oldu.\n\n{str(e)[:300]}")
         return
