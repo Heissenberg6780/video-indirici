@@ -7,3 +7,4 @@ dist/
 paketle.log
 CLAUDE.md
 Karakter/
+*.code-workspace
