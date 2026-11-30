@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hasbik · Yer imi düğmesi</title>
+<style>
+  :root {
+    --gok-ust: #8FD3FF; --gok-alt: #E3F6FF; --yazi: #24405E; --yazi-soluk: #6A86A3;
+    --turuncu: #FF9A2E; --turuncu-koyu: #D9690B;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif; color: var(--yazi);
+    background: linear-gradient(180deg, var(--gok-ust) 0%, #BDE7FF 45%, var(--gok-alt) 100%);
+    display: flex; flex-direction: column; align-items: center; padding: 70px 20px 40px;
+  }
+  .ok { position: fixed; top: 6px; left: 50%; transform: translateX(-50%); font-size: 15px; font-weight: 900; color: #fff;
+        text-shadow: 0 2px 0 #3E9AD8; display: flex; flex-direction: column; align-items: center; gap: 2px; animation: zipla 1.2s ease-in-out infinite; }
+  .ok svg { width: 34px; height: 34px; }
+  @keyframes zipla { 0%,100% { transform: translate(-50%, 0); } 50% { transform: translate(-50%, -8px); } }
+  h1 { font-size: 34px; font-weight: 900; color: #fff; text-shadow: 0 3px 0 #3E9AD8, 0 6px 14px rgba(30,90,150,.35); text-align: center; text-wrap: balance; }
+  .kart {
+    margin-top: 26px; width: 100%; max-width: 560px; background: rgba(255,255,255,.82); border-radius: 30px; padding: 28px 26px;
+    box-shadow: 0 2px 0 rgba(255,255,255,.9) inset, 0 18px 40px rgba(40,100,160,.25); display: flex; flex-direction: column; align-items: center; gap: 18px;
+  }
+  .yer-imi {
+    display: inline-flex; align-items: center; gap: 8px; text-decoration: none; cursor: grab;
+    font-size: 20px; font-weight: 900; color: #fff; padding: 14px 26px; border-radius: 999px;
+    background: linear-gradient(180deg, #FFB651, var(--turuncu)); box-shadow: 0 5px 0 var(--turuncu-koyu), 0 10px 18px rgba(0,0,0,.15);
+    text-shadow: 0 1.5px 0 rgba(0,0,0,.18); animation: durt 2.2s ease-in-out infinite;
+  }
+  @keyframes durt { 0%,100% { transform: none; } 45% { transform: translateY(-3px) rotate(-2deg); } 55% { transform: translateY(-3px) rotate(2deg); } }
+  ol { list-style: none; counter-reset: adim; display: flex; flex-direction: column; gap: 10px; width: 100%; }
+  li { counter-increment: adim; display: flex; gap: 12px; align-items: flex-start; font-size: 15.5px; font-weight: 700; line-height: 1.45; }
+  li::before { content: counter(adim); flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+               background: #2E9BEA; color: #fff; font-weight: 900; font-size: 14px; box-shadow: 0 3px 0 #1C72B8; }
+  kbd { font: inherit; font-weight: 900; background: #EEF4FA; border-radius: 6px; padding: 1px 6px; box-shadow: 0 2px 0 #C9DAEA; }
+  .not { font-size: 13px; color: var(--yazi-soluk); font-weight: 700; text-align: center; line-height: 1.5; }
+  .bilgi { display: none; font-size: 14px; font-weight: 800; color: var(--turuncu-koyu); text-align: center; }
+</style>
+</head>
+<body>
+  <div class="ok" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+    yer imleri çubuğu
+  </div>
+  <h1>Hasbik'i tarayıcına ekle</h1>
+  <div class="kart">
+    <a class="yer-imi" id="yer-imi" href="javascript:void(location.href='videoindirici://indir?url='+encodeURIComponent(location.href))">📥 Hasbik</a>
+    <p class="bilgi" id="bilgi">Buna burada tıklama; yukarıdaki yer imleri çubuğuna sürükle. 🙂</p>
+    <ol>
+      <li><span>Yer imleri çubuğu (Safari'de "Sık Kullanılanlar" çubuğu) görünmüyorsa <kbd>⌘</kbd> <kbd>Shift</kbd> <kbd>B</kbd> tuşlarına bas.</span></li>
+      <li><span>Turuncu <b>📥 Hasbik</b> düğmesini tut, en üstteki <b>yer imleri çubuğuna sürükle</b> ve bırak.</span></li>
+      <li><span>YouTube'da bir videodayken çubuktaki <b>📥 Hasbik</b>'e tıkla. İlk seferde "Hasbik açılsın mı?" diye sorarsa <b>"Her zaman izin ver"</b>i işaretleyip aç.</span></li>
+    </ol>
+    <p class="not">Bitti! Bu sayfayı kapatabilirsin. Instagram, TikTok, X gibi sitelerde de çalışır.</p>
+  </div>
+<script>
+  document.getElementById('yer-imi').addEventListener('click', (e) => {
+    e.preventDefault();
+    document.getElementById('bilgi').style.display = 'block';
+  });
+</script>
+</body>
+</html>

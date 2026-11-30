@@ -1,4 +1,0 @@
-#!/bin/bash
-D="$(cd "$(dirname "$0")/../../.." && pwd)"
-cd "$D" || exit 1
-exec ./.venv/bin/python app.py >> /tmp/video-indirici.log 2>&1

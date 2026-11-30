@@ -1,7 +1,7 @@
 """Güncellemeler.
 
 1) yt-dlp: Paketlenmiş uygulamada açılışta arka planda en yeni yt-dlp indirilir
-   (~/Library/Application Support/Video İndirici/yt-dlp.zip) ve bir sonraki
+   (~/Library/Application Support/Hasbik/yt-dlp.zip) ve bir sonraki
    açılışta kullanılır. Böylece siteler değişince yeni uygulama sürümü gerekmez.
 2) Uygulama: GitHub'daki son sürüm (surum.REPO) kontrol edilir; daha yeniyse
    arayüzde "Güncelle" çıkar, tıklanınca uygulama kendini yeniler ve yeniden açılır.
@@ -19,7 +19,11 @@ import certifi
 
 from surum import REPO, SURUM
 
-DESTEK = os.path.expanduser("~/Library/Application Support/Video İndirici")
+AD = "Hasbik"  # uygulamanın adı (2026-11-30'a kadar "Video İndirici"ydi)
+DESTEK = os.path.expanduser(f"~/Library/Application Support/{AD}")
+ESKI_DESTEK = os.path.expanduser("~/Library/Application Support/Video İndirici")
+INDIRME = os.path.join(os.path.expanduser("~/Downloads"), AD)
+ESKI_INDIRME = os.path.join(os.path.expanduser("~/Downloads"), "Video İndirici")
 YTDLP_ZIP = os.path.join(DESTEK, "yt-dlp.zip")
 ZIP_ADI = "VideoIndirici.zip"
 _SSL = ssl.create_default_context(cafile=certifi.where())
@@ -31,7 +35,8 @@ def _log(*a):
 
 def paket_mi():
     """Paketlenmiş .app içinden mi çalışıyoruz (geliştirme klasörü değil)?"""
-    return "/Contents/Resources/" in sys.executable
+    # Python paketin içindeki bir kısayolla (Contents/MacOS/hasbik-python) başlatılıyor; gerçek yere bak
+    return "/Contents/Resources/" in os.path.realpath(sys.executable)
 
 
 def app_yolu():
@@ -49,7 +54,7 @@ def _surum_tuple(s):
 
 
 def _getir(url, zaman=15):
-    istek = urllib.request.Request(url, headers={"User-Agent": "Video-Indirici/" + SURUM,
+    istek = urllib.request.Request(url, headers={"User-Agent": "Hasbik/" + SURUM,
                                                  "Accept": "application/vnd.github+json"})
     return urllib.request.urlopen(istek, timeout=zaman, context=_SSL)
 
@@ -60,6 +65,33 @@ def _indir(url, hedef, zaman=60):
 
 
 # ---------- yt-dlp ----------
+
+def eski_adi_tasi():
+    """Uygulamanın eski adından ("Video İndirici") kalan klasörleri bir kez yeni ada taşır:
+    ayarlar/geçmiş (Application Support) ve İndirilenler'deki klasör. Geçmiş ve ayarlardaki yollar da güncellenir.
+    Diğer her şeyden (secimli_indir'in içe aktarılmasından) ÖNCE çağrılmalı."""
+    try:
+        if os.path.isdir(ESKI_DESTEK) and not os.path.exists(DESTEK):
+            os.rename(ESKI_DESTEK, DESTEK)
+        if os.path.isdir(ESKI_INDIRME) and not os.path.exists(INDIRME):
+            os.rename(ESKI_INDIRME, INDIRME)
+            import unicodedata
+            eskiler = {ESKI_INDIRME, unicodedata.normalize("NFC", ESKI_INDIRME), unicodedata.normalize("NFD", ESKI_INDIRME)}
+            for dosya in ("gecmis.json", "ayarlar.json"):
+                yol = os.path.join(DESTEK, dosya)
+                if not os.path.exists(yol):
+                    continue
+                with open(yol, encoding="utf-8") as f:
+                    metin = f.read()
+                yeni = metin
+                for eski in eskiler:
+                    yeni = yeni.replace(json.dumps(eski, ensure_ascii=False)[1:-1], json.dumps(INDIRME, ensure_ascii=False)[1:-1])
+                if yeni != metin:
+                    with open(yol, "w", encoding="utf-8") as f:
+                        f.write(yeni)
+    except OSError as e:
+        _log("eski klasörler taşınamadı:", e)
+
 
 def guncel_ytdlp_yukle():
     """yt_dlp import edilmeden ÖNCE çağrılmalı: indirilmiş yeni yt-dlp varsa onu öne alır."""
@@ -127,7 +159,7 @@ def uygulamayi_guncelle(url):
     if not os.access(os.path.dirname(eski), os.W_OK):
         return "Uygulamanın bulunduğu klasöre yazılamıyor."
     try:
-        klasor = tempfile.mkdtemp(prefix="video-indirici-")
+        klasor = tempfile.mkdtemp(prefix="hasbik-")
         zip_yol = os.path.join(klasor, ZIP_ADI)
         _indir(url, zip_yol, 600)
         subprocess.run(["ditto", "-x", "-k", zip_yol, klasor], check=True)
@@ -135,17 +167,21 @@ def uygulamayi_guncelle(url):
         if not yeni:
             return "İndirilen dosyada uygulama bulunamadı."
         subprocess.run(["xattr", "-dr", "com.apple.quarantine", yeni])
+        hedef = os.path.join(os.path.dirname(eski), AD + ".app")
+        if os.path.exists(hedef) and hedef != eski:
+            hedef = eski  # aynı adda başka bir şey var: eski yere koy
         betik = os.path.join(klasor, "degistir.sh")
         with open(betik, "w") as f:
             f.write(f"""#!/bin/bash
 while kill -0 {os.getpid()} 2>/dev/null; do sleep 0.3; done
 YEDEK={_q(klasor + '/eski.app')}
-if mv {_q(eski)} "$YEDEK" && mv {_q(yeni)} {_q(eski)}; then
+if mv {_q(eski)} "$YEDEK" && mv {_q(yeni)} {_q(hedef)}; then
   rm -rf "$YEDEK"
+  open {_q(hedef)}
 else
   [ -d "$YEDEK" ] && [ ! -d {_q(eski)} ] && mv "$YEDEK" {_q(eski)}
+  open {_q(eski)}
 fi
-open {_q(eski)}
 """)
         subprocess.Popen(["/bin/bash", betik], start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

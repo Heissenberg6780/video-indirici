@@ -1,6 +1,7 @@
 #!/bin/bash
-# Video İndirici'yi paylaşılabilir tek parça uygulama olarak paketler.
-# Çıktı: dist/Video İndirici.app ve GitHub'a yüklenecek dist/VideoIndirici.zip
+# Hasbik'i paylaşılabilir tek parça uygulama olarak paketler.
+# Çıktı: dist/Hasbik.app ve GitHub'a yüklenecek dist/VideoIndirici.zip
+# (zip'in adı bilerek eski: eski sürümler güncellemeyi bu adla arıyor)
 # Kullanım: ./paketle.sh   (Apple çipli Mac'te, proje klasöründe)
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -9,11 +10,11 @@ SURUM=$(sed -n 's/^SURUM = "\(.*\)"/\1/p' surum.py)
 PY_HEDEF=$(readlink .venv/bin/python)                    # .../cpython-3.13-macos-aarch64-none/bin/python3.13
 PY_KOK=$(cd -P "$(dirname "$PY_HEDEF")/.." && pwd -P)   # uv kısayol (symlink) klasörünü gerçek klasöre çevir
 SITE=.venv/lib/python3.13/site-packages
-APP="dist/Video İndirici.app"
+APP="dist/Hasbik.app"
 R="$APP/Contents/Resources"
 PYLIB="$R/python/lib/python3.13"
 
-echo "▶ Video İndirici v$SURUM paketleniyor..."
+echo "▶ Hasbik v$SURUM paketleniyor..."
 rm -rf dist
 mkdir -p "$APP/Contents/MacOS" "$R/app"
 
@@ -27,17 +28,20 @@ rm -rf "$PYLIB/site-packages/_virtualenv."*
 cp .venv/bin/deno "$R/python/bin/deno"
 
 echo "▶ Uygulama dosyaları"
-cp app.py arayuz.html secimli_indir.py guncelleme.py surum.py "$R/app/"
-cp "Video İndirici.app/Contents/Resources/ikon.icns" "$R/"
-cp "Video İndirici.app/Contents/Info.plist" "$APP/Contents/Info.plist"
+cp app.py arayuz.html secimli_indir.py guncelleme.py surum.py yer-imi.html "$R/app/"
+cp "Hasbik.app/Contents/Resources/ikon.icns" "$R/"
+cp "Hasbik.app/Contents/Info.plist" "$APP/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$SURUM" "$APP/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$SURUM" "$APP/Contents/Info.plist"
 cat > "$APP/Contents/MacOS/VideoIndirici" <<'EOS'
 #!/bin/bash
 R="$(cd "$(dirname "$0")/../Resources" && pwd)"
-exec "$R/python/bin/python3" "$R/app/app.py" >> /tmp/video-indirici.log 2>&1
+# Python'u paketin İÇİNDEKİ kısayoldan başlat: macOS süreci "Hasbik" olarak tanısın
+# (kendi adıyla bildirim, Dock'ta doğru ad/simge). Kısayol: Contents/MacOS/hasbik-python
+exec "$(dirname "$0")/hasbik-python" "$R/app/app.py" >> /tmp/video-indirici.log 2>&1
 EOS
 chmod +x "$APP/Contents/MacOS/VideoIndirici"
+ln -s ../Resources/python/bin/python3 "$APP/Contents/MacOS/hasbik-python"
 
 echo "▶ Kontrol"
 "$R/python/bin/python3" -I -c "

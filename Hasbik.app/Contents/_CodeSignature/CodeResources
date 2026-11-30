@@ -11,6 +11,11 @@
 	</dict>
 	<key>files2</key>
 	<dict>
+		<key>MacOS/hasbik-python</key>
+		<dict>
+			<key>symlink</key>
+			<string>../../../.venv/bin/python</string>
+		</dict>
 		<key>Resources/ikon.icns</key>
 		<dict>
 			<key>hash2</key>

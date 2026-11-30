@@ -1,5 +1,5 @@
 #!/bin/bash
-# Video İndirici: YouTube, Instagram, TikTok, X vb. linklerden en yüksek kalitede video indirir.
+# Hasbik (eski adı Video İndirici): YouTube, Instagram, TikTok, X vb. linklerden en yüksek kalitede video indirir.
 # Kullanım:
 #   ./indir.sh <link> [<link> ...]            -> normal indirme
 #   ./indir.sh --chrome <link>                -> giriş gerektiren videolar için Chrome oturumunu kullanır
