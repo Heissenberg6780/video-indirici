@@ -17,15 +17,17 @@ import urllib.request
 
 import certifi
 
+import sistem
 from surum import REPO, SURUM
 
 AD = "Hasbik"  # uygulamanın adı (2026-11-30'a kadar "Video İndirici"ydi)
-DESTEK = os.path.expanduser(f"~/Library/Application Support/{AD}")
-ESKI_DESTEK = os.path.expanduser("~/Library/Application Support/Video İndirici")
-INDIRME = os.path.join(os.path.expanduser("~/Downloads"), AD)
-ESKI_INDIRME = os.path.join(os.path.expanduser("~/Downloads"), "Video İndirici")
+DESTEK = sistem.destek_klasoru(AD)
+ESKI_DESTEK = sistem.destek_klasoru("Video İndirici")
+INDIRME = os.path.join(sistem.indirilenler(), AD)
+ESKI_INDIRME = os.path.join(sistem.indirilenler(), "Video İndirici")
 YTDLP_ZIP = os.path.join(DESTEK, "yt-dlp.zip")
-ZIP_ADI = "VideoIndirici.zip"
+# GitHub sürümündeki dosya adları. Mac'inki DEĞİŞMEZ: eski Mac sürümleri güncellemeyi bu adla arıyor.
+ZIP_ADI = "Hasbik-Windows.zip" if sistem.WINDOWS else "VideoIndirici.zip"
 _SSL = ssl.create_default_context(cafile=certifi.where())
 
 
@@ -34,7 +36,10 @@ def _log(*a):
 
 
 def paket_mi():
-    """Paketlenmiş .app içinden mi çalışıyoruz (geliştirme klasörü değil)?"""
+    """Paketlenmiş uygulamadan mı çalışıyoruz (geliştirme klasörü değil)?"""
+    if sistem.WINDOWS:
+        # Windows paketi: Hasbik\python\pythonw.exe + Hasbik\app\app.py (bkz. windows/paketle.ps1)
+        return os.path.isfile(os.path.join(os.path.dirname(os.path.dirname(sys.executable)), "Hasbik.exe"))
     # Python paketin içindeki bir kısayolla (Contents/MacOS/hasbik-python) başlatılıyor; gerçek yere bak
     return "/Contents/Resources/" in os.path.realpath(sys.executable)
 
@@ -69,7 +74,9 @@ def _indir(url, hedef, zaman=60):
 def eski_adi_tasi():
     """Uygulamanın eski adından ("Video İndirici") kalan klasörleri bir kez yeni ada taşır:
     ayarlar/geçmiş (Application Support) ve İndirilenler'deki klasör. Geçmiş ve ayarlardaki yollar da güncellenir.
-    Diğer her şeyden (secimli_indir'in içe aktarılmasından) ÖNCE çağrılmalı."""
+    Diğer her şeyden (secimli_indir'in içe aktarılmasından) ÖNCE çağrılmalı. (Sadece Mac: Windows sürümü hep Hasbik'ti.)"""
+    if not sistem.MAC:
+        return
     try:
         if os.path.isdir(ESKI_DESTEK) and not os.path.exists(DESTEK):
             os.rename(ESKI_DESTEK, DESTEK)

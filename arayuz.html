@@ -381,6 +381,8 @@
   .satir-btn.paylas { background: #FFF0DC; color: var(--turuncu-koyu); box-shadow: 0 2px 0 #F4CF9E; display: flex; align-items: center; justify-content: center; }
   .satir-btn.paylas:hover { background: #FFE4C2; color: var(--turuncu-koyu); }
   .satir-btn.paylas[hidden] { display: none; }
+  /* Windows sürümünde henüz olmayanlar: Paylaş menüsü, YouTube hesabı (Premium), tarayıcıdan tek tık */
+  body.windows .satir-btn.paylas, body.windows .sadece-mac { display: none !important; }
   .satir-btn.mavi { background: #E0F1FF; color: #1C72B8; box-shadow: 0 2px 0 #B5D7F2; }
   .satir-btn.mavi:hover { background: #CDE8FF; color: #1C72B8; }
   .bos-liste { text-align: center; font-size: 13px; color: var(--yazi-soluk); padding: 26px 0; font-weight: 700; }
@@ -800,14 +802,14 @@
           </div>
           <label class="ayar anahtar-satir" for="ayar-pano"><span class="ayar-ad"><span data-ikon="clipboard-paste" data-boyut="16"></span>Kopyaladığım linki kendiliğinden al</span><input type="checkbox" class="anahtar" id="ayar-pano"></label>
           <label class="ayar anahtar-satir" for="ayar-bildirim"><span class="ayar-ad"><span data-ikon="bell" data-boyut="16"></span>Bitince bildirim gönder</span><input type="checkbox" class="anahtar" id="ayar-bildirim"></label>
-          <div class="ayar">
+          <div class="ayar sadece-mac">
             <div class="ayar-ad"><span data-ikon="music" data-boyut="16"></span>YouTube hesabım</div>
             <p class="ayar-aciklama">YouTube Premium'un varsa hangi tarayıcıda giriş yaptığını seç: müzikler en yüksek kalitede (256 kbps) iner. Hesap bilgin sadece bu Mac'te, sadece YouTube için kullanılır.</p>
             <div class="cipler" id="ayar-oturum"></div>
             <p class="oturum-durum" id="oturum-durum" role="status"></p>
             <button class="kucuk-link" id="disk-izni" hidden>Sistem Ayarları'nda izni aç</button>
           </div>
-          <div class="ayar">
+          <div class="ayar sadece-mac">
             <div class="ayar-ad"><span data-ikon="link" data-boyut="16"></span>Tarayıcıdan gönder</div>
             <div class="tarayici-satir"><span>Yer imi düğmesi</span><button class="btn beyaz" id="chrome-ekle">Chrome</button><button class="btn beyaz" id="safari-yer-imi">Safari</button></div>
             <p class="ayar-aciklama">Tarayıcıda kısa bir sayfa açılır; oradaki turuncu düğmeyi yer imleri çubuğuna (Safari'de "Sık Kullanılanlar" çubuğu) sürüklersin. Sonra videodayken ona tıklaman yeter. (Edge, Brave gibi başka bir tarayıcı için: <button class="kucuk-link" id="baska-tarayici" style="display:inline;padding:0;font-size:inherit;text-decoration:underline">varsayılan tarayıcıda aç</button>)</p>
@@ -846,6 +848,18 @@
   document.querySelectorAll('[data-ikon]').forEach((e) => { e.outerHTML = ikon(e.dataset.ikon, +e.dataset.boyut || 18); });
 
   const $ = (id) => document.getElementById(id);
+  // Windows'ta (WebView2) Mac'e özel kısımlar gizlenir, tuş ve klasör adları değişir
+  const WIN = /Windows/.test(navigator.userAgent);
+  const TUS = WIN ? 'Alt' : '⌥ Option';
+  const GOSTER = WIN ? 'Klasörde göster' : 'Finder’da göster';
+  if (WIN) {
+    document.body.classList.add('windows');
+    const yuruyen = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (yuruyen.nextNode()) {
+      const d = yuruyen.currentNode;
+      if (/⌥|Finder/.test(d.nodeValue)) d.nodeValue = d.nodeValue.replace(/⌥[\s\u00a0]Option/g, 'Alt').replace(/Finder’da/g, 'klasörde');
+    }
+  }
   const durum = (d) => { document.body.dataset.durum = d; };
   let api = null;
   window.addEventListener('pywebviewready', async () => {
@@ -998,8 +1012,8 @@
       if (ses) {
         indirmeyeBasla(ses);
         ipucuGoster(muzikLinki && ayar.mod !== 'muzik'
-          ? '🎵 YouTube Music linki: şarkıyı en yüksek kalitede indiriyorum. Video istersen ⌥ Option ile tekrar bas.'
-          : '🎵 Müzik modu: en yüksek kalitede, kapaklı. Kırpmak istersen ⌥ Option ile "Müziği indir!"e bas.');
+          ? `🎵 YouTube Music linki: şarkıyı en yüksek kalitede indiriyorum. Video istersen ${TUS} ile tekrar bas.`
+          : `🎵 Müzik modu: en yüksek kalitede, kapaklı. Kırpmak istersen ${TUS} ile "Müziği indir!"e bas.`);
         return;
       }
     }
@@ -1090,7 +1104,7 @@
       s = { deger: { h, genel: true }, kalite: h ? h + 'p' : 'En iyi' };
     }
     indirmeyeBasla(s);
-    ipucuGoster('⚡ Akıllı mod: ' + KALITE_ADLARI[ayar.kalite] + '. Seçmek istersen ⌥ Option ile "Hadi bakalım!"a bas.');
+    ipucuGoster('⚡ Akıllı mod: ' + KALITE_ADLARI[ayar.kalite] + `. Seçmek istersen ${TUS} ile "Hadi bakalım!"a bas.`);
   }
 
   // ---------- kırpma (isteğe bağlı) ----------
@@ -1242,7 +1256,7 @@
       case 'duraklatildi': solYazi = 'Duraklatıldı · %' + Math.floor(is.yuzde); break;
     }
     btn.innerHTML = ikon(is.durum === 'bitti' ? 'folder-open' : (is.durum === 'hata' || is.durum === 'iptal') ? 'rotate-ccw' : 'x', 16);
-    btn.title = is.durum === 'bitti' ? 'Finder’da göster' : (is.durum === 'hata' || is.durum === 'iptal') ? 'Tekrar dene' : 'İptal et';
+    btn.title = is.durum === 'bitti' ? GOSTER : (is.durum === 'hata' || is.durum === 'iptal') ? 'Tekrar dene' : 'İptal et';
     d.querySelector('.mini-dolgu').style.width = yuzde + '%';
     sol.textContent = solYazi;
     sag.textContent = sagYazi;
@@ -1311,7 +1325,8 @@
     if (!$('tanitim').classList.contains('acik')) durum('indirmeler');
     nolar.forEach((no) => $('is-' + no).classList.add('yeni-bitti'));
     $('is-' + nolar[0]).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    ipucuGoster(nolar.length === 1 ? 'Sen yokken indi! 🎉 📂 ile Finder’da açabilirsin.' : `Sen yokken ${nolar.length} dosya indi! 🎉 📂 ile Finder’da açabilirsin.`);
+    const nerede = WIN ? 'klasörde' : 'Finder’da';
+    ipucuGoster(nolar.length === 1 ? `Sen yokken indi! 🎉 📂 ile ${nerede} açabilirsin.` : `Sen yokken ${nolar.length} dosya indi! 🎉 📂 ile ${nerede} açabilirsin.`);
     if (bekleyenKutlama) {
       bekleyenKutlama = false;
       konfeti();
@@ -1389,7 +1404,7 @@
       sag.textContent = tarihYaz(g.tarih);
       if (g.var) {
         d.onclick = () => api.gecmis_goster(g.dosya);
-        d.title = 'Finder’da göster';
+        d.title = GOSTER;
         const pb = document.createElement('button');
         pb.className = 'satir-btn paylas';
         pb.title = 'Paylaş';
@@ -1668,6 +1683,9 @@
           const li = document.createElement('li'); li.innerHTML = ikon(i, 16) + '<span>' + m + '</span>'; ul.appendChild(li); });
         return [ul]; } },
   ];
+  if (WIN) {  // Windows'ta Premium ve tarayıcı düğmesi adımları yok (henüz)
+    for (let i = TANITIM.length - 1; i >= 0; i--) if (['sparkles', 'download'].includes(TANITIM[i].ikon)) TANITIM.splice(i, 1);
+  }
   let tanitimAdim = 0;
   function tanitimCiz() {
     const a = TANITIM[tanitimAdim];

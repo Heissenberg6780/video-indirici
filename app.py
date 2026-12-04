@@ -4,10 +4,13 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime
 
+import sistem  # en başta: Windows'ta alt süreçlerin konsol penceresi açmasını engeller
+from sistem import MAC, WINDOWS
 import guncelleme
 
 guncelleme.eski_adi_tasi()  # eski "Video İndirici" klasörlerini yeni ada taşı (en başta)
@@ -151,6 +154,9 @@ def hata_ozeti(e):
 
 
 _PaylasimTemsilcisi = None
+
+
+TURKCE_KLASOR.update({"OneDrive": "OneDrive", "Videos": "Videolar"})
 
 
 def _telegram_eklentisini_kapat():
@@ -331,7 +337,8 @@ class Api:
 
     def disk_izni_ac(self):
         """Safari/Chrome oturumu okunamazsa: Sistem Ayarları › Tam Disk Erişimi."""
-        subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"])
+        if MAC:
+            sistem.ac("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
 
     def _js(self, kod):
         if self.pencere and not self._kapat_onay:  # kapanırken pencere yok; evaluate_js sonsuza dek bekler
@@ -339,7 +346,7 @@ class Api:
                 self.pencere.evaluate_js(kod)
 
     def yapistir(self):
-        return subprocess.run(["pbpaste"], capture_output=True, text=True).stdout.strip()
+        return sistem.pano_oku().strip()
 
     def pano_linki(self):
         """Panoda video linki varsa ilkini döndürür (uygulama açılınca / pencereye dönünce önermek için)."""
@@ -389,6 +396,8 @@ class Api:
         if hasattr(self, "_bildirim_merkezi"):
             return self._bildirim_merkezi
         self._bildirim_merkezi = None
+        if not MAC:
+            return None
         try:
             from Foundation import NSBundle, NSObject
             if not NSBundle.mainBundle().bundleIdentifier():
@@ -404,9 +413,9 @@ class Api:
                     bilgi = cevap.notification().request().content().userInfo() or {}
                     yol = str(bilgi.get("yol") or "")
                     if yol and os.path.isfile(yol):
-                        subprocess.Popen(["open", "-R", yol])  # dosyayı Finder'da seçili göster
+                        sistem.goster(yol)  # dosyayı Finder'da seçili göster
                     elif yol and os.path.isdir(yol):
-                        subprocess.Popen(["open", yol])        # birden çok dosya: klasörü aç
+                        sistem.ac(yol)      # birden çok dosya: klasörü aç
                     tamam()
 
             merkez = UN.UNUserNotificationCenter.currentNotificationCenter()
@@ -422,7 +431,15 @@ class Api:
 
     def dikkat_cek(self, adet):
         """Sen başka bir programdayken indirme bitince: Dock simgesi zıplar ve üstünde biten sayısı (rozet) belirir.
-        Rozet, Hasbik'e dönünce rozeti_temizle() ile kalkar."""
+        Rozet, Hasbik'e dönünce rozeti_temizle() ile kalkar. Windows'ta görev çubuğu düğmesi yanıp söner."""
+        if WINDOWS:
+            hwnd = sistem.win_hwnd(self.pencere)
+            if hwnd:
+                sistem.win_dikkat_cek(hwnd)
+            return
+        if not MAC:
+            return
+
         def yap():
             import AppKit
             uygulama = AppKit.NSApplication.sharedApplication()
@@ -432,6 +449,9 @@ class Api:
         AppHelper.callAfter(yap)
 
     def rozeti_temizle(self):
+        if not MAC:
+            return  # Windows'ta yanıp sönme pencereye dönünce kendiliğinden durur
+
         def yap():
             import AppKit
             AppKit.NSApplication.sharedApplication().dockTile().setBadgeLabel_(None)
@@ -455,6 +475,14 @@ class Api:
             yol = klasorler.pop() if len(klasorler) == 1 else s.OUT
         else:
             yol = ""
+        if WINDOWS:
+            try:
+                sistem.win_bildirim(baslik, mesaj)
+            except Exception as e:
+                print("[bildirim]", e, flush=True)
+            return
+        if not MAC:
+            return
         merkez = getattr(self, "_bildirim_merkezi", None)
         if merkez is not None and getattr(self, "_bildirim_izni", False):
             try:
@@ -753,7 +781,7 @@ class Api:
     def goster(self, no):
         is_ = self._isler.get(no)
         if is_ and is_.dosya and os.path.exists(is_.dosya):
-            subprocess.run(["open", "-R", is_.dosya])
+            sistem.goster(is_.dosya)
 
     def paylas(self, hedef, kutu):
         """Mac'in paylaş menüsünü (WhatsApp, Telegram, Mail, AirDrop, Mesajlar…) düğmenin yanında açar.
@@ -763,7 +791,7 @@ class Api:
             yol = is_.dosya if is_ else None
         else:
             yol = hedef
-        if not yol or not os.path.exists(yol):
+        if not yol or not os.path.exists(yol) or not MAC:
             return False
 
         def goster():
@@ -821,6 +849,9 @@ class Api:
         sayfa = os.path.join(DIR, "yer-imi.html")
         if not os.path.exists(sayfa):
             return False
+        if not MAC:  # Windows'ta videoindirici:// adresi henüz kayıtlı değil
+            sistem.ac(sayfa)
+            return "tarayıcın"
         chrome = "/Applications/Google Chrome.app"
         if tarayici == "chrome" and os.path.isdir(chrome):
             subprocess.run(["open", "-a", chrome, sayfa])
@@ -832,8 +863,7 @@ class Api:
         return "tarayıcın"
 
     def panoya_yaz(self, metin):
-        subprocess.run(["pbcopy"], input=metin, text=True)
-        return True
+        return sistem.pano_yaz(metin)
 
     def klasor_sec(self):
         """Mac'in klasör seçme penceresi; seçilen klasörü döndürür (vazgeçilirse boş)."""
@@ -842,7 +872,7 @@ class Api:
 
     def klasoru_ac(self):
         os.makedirs(s.OUT, exist_ok=True)
-        subprocess.run(["open", s.OUT])
+        sistem.ac(s.OUT)
 
     # ---------- geçmiş ----------
 
@@ -871,7 +901,7 @@ class Api:
 
     def gecmis_goster(self, dosya):
         if dosya and os.path.exists(dosya):
-            subprocess.run(["open", "-R", dosya])
+            sistem.goster(dosya)
 
     def gecmis_temizle(self):
         with self._gecmis_kilit:
@@ -883,6 +913,8 @@ class Api:
     def url_dinle(self):
         """Mac "videoindirici://" adresini açınca (tarayıcıdaki yer imi düğmesi) linki bize iletir.
         Uygulama kapalıyken gelen link de kaybolmaz: sayfa hazır olunca işlenir."""
+        if not MAC:
+            return
         import struct
         import objc
         from Foundation import NSObject, NSAppleEventManager
@@ -907,8 +939,9 @@ class Api:
         if not link.startswith(("http://", "https://")):
             return
         try:
-            import AppKit
-            AppKit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)  # pencereyi öne getir
+            if MAC:
+                import AppKit
+                AppKit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)  # pencereyi öne getir
         except Exception:
             pass
         # Bu olay ana thread'de geliyor; evaluate_js ana thread'i beklediği için ayrı thread'den gönder
@@ -920,7 +953,7 @@ class Api:
         """pywebview'in İngilizce menüsünü Türkçeleştirir ve Mac'te beklenen öğeleri ekler:
         Hasbik Hakkında, Ayarlar… ⌘,  · Dosya: Yeni İndirme ⌘N, Kapat ⌘W · Düzen: Geri Al ⌘Z …
         · Pencere: Küçült ⌘M. Ana thread'de çağrılmalı."""
-        if getattr(self, "_menu_kuruldu", False):
+        if getattr(self, "_menu_kuruldu", False) or not MAC:
             return
         self._menu_kuruldu = True
         import objc
@@ -1004,18 +1037,28 @@ class Api:
     def goz_takibi(self):
         """Farenin ekrandaki yerini (pencerenin dışında da) saniyede ~30 kez okuyup,
         değiştiyse arayüzdeki bakis(x, y)'ye pencereye göre CSS pikseli olarak gönderir."""
-        import AppKit
-        son = None
+        if MAC:
+            import AppKit
+        elif not WINDOWS:
+            return
+        son, hwnd = None, None
         while not self._kapat_onay:
             time.sleep(1 / 30)
             pencere = self.pencere.native if self.pencere else None
             if pencere is None:
                 continue
             try:
-                fare = AppKit.NSEvent.mouseLocation()  # ekran koordinatı, y aşağıdan yukarı
-                icerik = pencere.contentRectForFrameRect_(pencere.frame())
-                x = round(fare.x - icerik.origin.x)
-                y = round(icerik.origin.y + icerik.size.height - fare.y)
+                if MAC:
+                    fare = AppKit.NSEvent.mouseLocation()  # ekran koordinatı, y aşağıdan yukarı
+                    icerik = pencere.contentRectForFrameRect_(pencere.frame())
+                    x = round(fare.x - icerik.origin.x)
+                    y = round(icerik.origin.y + icerik.size.height - fare.y)
+                else:
+                    hwnd = hwnd or sistem.win_hwnd(self.pencere)
+                    konum = sistem.win_fare(hwnd) if hwnd else None
+                    if konum is None:
+                        continue
+                    x, y = konum
             except Exception:
                 continue
             if son and abs(son[0] - x) < 2 and abs(son[1] - y) < 2:
@@ -1033,6 +1076,9 @@ class Api:
         return self.yeni
 
     def guncelle(self):
+        if WINDOWS:  # Windows'ta kendini değiştirme henüz yok: indirme sayfasını aç
+            sistem.ac(f"https://github.com/{guncelleme.REPO}/releases/latest")
+            return
         threading.Thread(target=self._guncelle, daemon=True).start()
 
     def _guncelle(self):
@@ -1044,6 +1090,12 @@ class Api:
 
 
 if __name__ == "__main__":
+    if WINDOWS:
+        sistem.win_kimlik_ver()
+        if sys.stdout is None or guncelleme.paket_mi():  # pythonw'nin konsolu yok: günlük %APPDATA%\Hasbik\hasbik.log
+            os.makedirs(guncelleme.DESTEK, exist_ok=True)
+            sys.stdout = sys.stderr = open(os.path.join(guncelleme.DESTEK, "hasbik.log"), "a", encoding="utf-8", buffering=1)
+            print("----", datetime.now().isoformat(timespec="seconds"), "Hasbik", SURUM, flush=True)
     api = Api()
     with open(os.path.join(DIR, "arayuz.html"), encoding="utf-8") as f:
         html = f.read()
@@ -1056,9 +1108,12 @@ if __name__ == "__main__":
     api.pencere.events.loaded += lambda: threading.Thread(target=api.goz_takibi, daemon=True).start()
 
     def _menu():
-        from PyObjCTools import AppHelper
-        AppHelper.callAfter(api.menuyu_kur)
-        AppHelper.callAfter(api.bildirim_hazirla)
+        if MAC:
+            from PyObjCTools import AppHelper
+            AppHelper.callAfter(api.menuyu_kur)
+            AppHelper.callAfter(api.bildirim_hazirla)
+        elif WINDOWS:
+            sistem.win_simge_ver(api.pencere, os.path.join(DIR, "hasbik.ico"))
     api.pencere.events.loaded += _menu
     threading.Thread(target=guncelleme.ytdlp_guncelle, daemon=True).start()
     webview.start()

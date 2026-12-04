@@ -1,0 +1,37 @@
+# Hasbik'in Windows paketini GitHub'ın Windows bilgisayarında üretir (Mac'te .exe üretilemiyor).
+# - "windows" dalına gönderilince: "Windows deneme" ön sürümüne (pre-release) Hasbik-Windows.zip yüklenir.
+#   Ön sürüm "son sürüm" sayılmaz: Mac'teki "Yeni sürüm var" kontrolünü etkilemez.
+# - v* etiketi gönderilince: o sürüme Hasbik-Windows.zip eklenir (Mac'in VideoIndirici.zip'inin yanına).
+name: Windows paketi
+on:
+  push:
+    branches: [windows]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  paketle:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Paketle
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File windows\paketle.ps1
+      - name: Deneme sürümüne yükle
+        if: github.ref == 'refs/heads/windows'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-deneme
+          name: Hasbik Windows (deneme)
+          prerelease: true
+          body: "Windows denemesi: her gönderimde yenilenir. Hasbik-Windows.zip'i indir, sağ tıklayıp Tümünü ayıkla, Hasbik klasöründeki Hasbik'e çift tıkla."
+          files: dist/windows/Hasbik-Windows.zip
+      - name: Sürüme ekle
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/windows/Hasbik-Windows.zip

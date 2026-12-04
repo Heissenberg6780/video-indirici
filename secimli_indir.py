@@ -14,9 +14,11 @@ import time
 import imageio_ffmpeg
 import yt_dlp
 
+import sistem
+
 DIR = os.path.dirname(os.path.abspath(__file__))
 # İndirilenler klasörü (paylaşılan uygulamada da çalışsın diye proje klasörü değil)
-OUT = os.path.join(os.path.expanduser("~/Downloads"), "Hasbik")
+OUT = os.path.join(sistem.indirilenler(), "Hasbik")
 
 
 # ---------- YouTube oturumu (Premium hesapta 256 kbps ses) ----------
@@ -81,12 +83,21 @@ FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 
 def _ffmpeg_klasoru():
     """yt-dlp bazı işlerde (ör. kırpma) ffmpeg'i "ffmpeg" adıyla arıyor; imageio'nunkinin adı uzun.
-    Destek klasöründe "ffmpeg" adlı bir kısayol oluşturup o klasörü döndürür."""
-    klasor = os.path.expanduser("~/Library/Application Support/Hasbik/ffmpeg")
-    kisayol = os.path.join(klasor, "ffmpeg")
+    Destek klasöründe "ffmpeg" adlı bir kısayol oluşturup o klasörü döndürür.
+    (Windows'ta kısayol için yönetici izni gerekir: aynı diskteyse sabit bağlantı, değilse kopya "ffmpeg.exe".)"""
+    klasor = os.path.join(sistem.destek_klasoru("Hasbik"), "ffmpeg")
+    kisayol = os.path.join(klasor, "ffmpeg.exe" if sistem.WINDOWS else "ffmpeg")
     try:
         os.makedirs(klasor, exist_ok=True)
-        if os.path.realpath(kisayol) != os.path.realpath(FFMPEG):
+        if sistem.WINDOWS:
+            if not os.path.exists(kisayol) or os.path.getsize(kisayol) != os.path.getsize(FFMPEG):
+                if os.path.exists(kisayol):
+                    os.remove(kisayol)
+                try:
+                    os.link(FFMPEG, kisayol)
+                except OSError:
+                    shutil.copy2(FFMPEG, kisayol)
+        elif os.path.realpath(kisayol) != os.path.realpath(FFMPEG):
             if os.path.lexists(kisayol):
                 os.remove(kisayol)
             os.symlink(FFMPEG, kisayol)
@@ -300,7 +311,10 @@ def mac_uyumlu_yap(yol, ilerle=None, iptal=None, basladi=None):
 
 
 def donusum_gerekir_mi(vcodec):
-    """yt-dlp'nin bildirdiği video kodeği Mac'te dönüştürme gerektirir mi?"""
+    """yt-dlp'nin bildirdiği video kodeği Mac'te dönüştürme gerektirir mi?
+    Windows 11'in oynatıcısı VP9/AV1'i zaten açıyor: orada dönüştürme yok (hem hızlı hem kayıpsız)."""
+    if not sistem.MAC:
+        return False
     v = (vcodec or "").lower()
     return bool(v) and v != "none" and not v.startswith(("avc", "h264", "hev", "hvc", "h265"))
 

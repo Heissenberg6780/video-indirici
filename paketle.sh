@@ -28,7 +28,7 @@ rm -rf "$PYLIB/site-packages/_virtualenv."*
 cp .venv/bin/deno "$R/python/bin/deno"
 
 echo "▶ Uygulama dosyaları"
-cp app.py arayuz.html secimli_indir.py guncelleme.py surum.py yer-imi.html "$R/app/"
+cp app.py arayuz.html secimli_indir.py guncelleme.py surum.py sistem.py yer-imi.html "$R/app/"
 cp "Hasbik.app/Contents/Resources/ikon.icns" "$R/"
 cp "Hasbik.app/Contents/Info.plist" "$APP/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$SURUM" "$APP/Contents/Info.plist"
