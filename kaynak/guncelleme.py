@@ -1,7 +1,7 @@
 """Güncellemeler.
 
 1) yt-dlp: Paketlenmiş uygulamada açılışta arka planda en yeni yt-dlp indirilir
-   (~/Library/Application Support/Hasbik/yt-dlp.zip) ve bir sonraki
+   (~/Library/Application Support/Hasbik/yt-dlp-<sürüm>.zip) ve bir sonraki
    açılışta kullanılır. Böylece siteler değişince yeni uygulama sürümü gerekmez.
 2) Uygulama: GitHub'daki son sürüm (surum.REPO) kontrol edilir; daha yeniyse
    arayüzde "Güncelle" çıkar, tıklanınca uygulama kendini yeniler ve yeniden açılır.
@@ -38,7 +38,7 @@ def _log(*a):
 def paket_mi():
     """Paketlenmiş uygulamadan mı çalışıyoruz (geliştirme klasörü değil)?"""
     if sistem.WINDOWS:
-        # Windows paketi: Hasbik\python\pythonw.exe + Hasbik\app\app.py (bkz. windows/paketle.ps1)
+        # Windows paketi: Hasbik\python\pythonw.exe + Hasbik\app\app.py (bkz. araclar/windows/paketle.ps1)
         return os.path.isfile(os.path.join(os.path.dirname(os.path.dirname(sys.executable)), "Hasbik.exe"))
     # Python paketin içindeki bir kısayolla (Contents/MacOS/hasbik-python) başlatılıyor; gerçek yere bak
     return "/Contents/Resources/" in os.path.realpath(sys.executable)
@@ -100,10 +100,44 @@ def eski_adi_tasi():
         _log("eski klasörler taşınamadı:", e)
 
 
+def _ytdlp_zipleri():
+    """İndirilmiş yt-dlp'ler, en yenisi önde: [(sürüm, yol)]. Eski adlı yt-dlp.zip'in sürümü bilinmez, en sona."""
+    try:
+        adlar = os.listdir(DESTEK)
+    except OSError:
+        return []
+    zipler = [(_surum_tuple(a[len("yt-dlp-"):-len(".zip")]), os.path.join(DESTEK, a))
+              for a in adlar if a.startswith("yt-dlp-") and a.endswith(".zip")]
+    zipler.sort(reverse=True)
+    if os.path.isfile(YTDLP_ZIP):
+        zipler.append(((0,), YTDLP_ZIP))
+    return zipler
+
+
 def guncel_ytdlp_yukle():
-    """yt_dlp import edilmeden ÖNCE çağrılmalı: indirilmiş yeni yt-dlp varsa onu öne alır."""
-    if paket_mi() and os.path.isfile(YTDLP_ZIP):
-        sys.path.insert(0, YTDLP_ZIP)
+    """yt_dlp import edilmeden ÖNCE çağrılmalı: indirilmiş en yeni yt-dlp'yi öne alır, eskilerini siler.
+    Her sürüm kendi dosyasında durur: açık uygulamanın kullandığı zip'in üstüne ASLA yazılmaz (yazılırsa Python
+    o zip'ten sonradan yüklediği modüllerde "bad local file header" hatası verir)."""
+    if not paket_mi():
+        return
+    zipler = _ytdlp_zipleri()
+    if not zipler:
+        return
+    try:  # uygulama güncellenince paketteki yt-dlp, eskiden indirilmiş zip'ten yeni olabilir: o zaman zip'i kullanma
+        from importlib.metadata import version
+        paketteki = _surum_tuple(version("yt-dlp"))
+    except Exception:
+        paketteki = None
+    if paketteki and zipler[0][0] <= paketteki:
+        kullanilacak = []
+    else:
+        kullanilacak = zipler[:1]
+        sys.path.insert(0, zipler[0][1])
+    for _, yol in zipler[len(kullanilacak):]:
+        try:
+            os.remove(yol)
+        except OSError:
+            pass
 
 
 def ytdlp_guncelle():
@@ -125,7 +159,7 @@ def ytdlp_guncelle():
                "print(yt_dlp.version.__version__)")
         r = subprocess.run([sys.executable, "-c", kod, gecici], capture_output=True, text=True, timeout=60)
         if r.returncode == 0 and r.stdout.strip() == son:
-            os.replace(gecici, YTDLP_ZIP)
+            os.replace(gecici, os.path.join(DESTEK, f"yt-dlp-{son}.zip"))
             _log("yt-dlp", mevcut, "->", son, "(sonraki açılışta)")
         else:
             os.remove(gecici)

@@ -402,14 +402,16 @@ SES_SABLONU = "%(uploader|Bilinmeyen).50s - %(title|video).80s [%(id)s].%(ext)s"
 
 
 def indir(url, cozunurluk, altyazi=None, hooks=None, adim=None, klasor=None, on_ek="",
-          iptal=None, donusum_ilerle=None, aralik=None, duraklat=None, bilgi_geldi=None):
+          iptal=None, donusum_ilerle=None, aralik=None, duraklat=None, bilgi_geldi=None, parca=None, ad=None):
     """cozunurluk: SES_SECENEGI, {"h", "fps", "genel"} sözlüğü, yükseklik (int) ya da "1080p" gibi etiket.
     hooks: yt-dlp progress_hooks; adim(ad): aşama bildirimi ("birlestir", "donusum");
     klasor/on_ek: çalma listesi için alt klasör ve "01 - " gibi sıra öneki;
     iptal(): True dönerse indirme durur (IptalEdildi); donusum_ilerle(yuzde, kalan_sn);
     aralik: (baslangic_sn, bitis_sn) verilirse sadece o kısım iner (kırpma);
     duraklat(): True dönerse indirme durur ama yarım parçalar kalır (Duraklatildi);
-    bilgi_geldi(info): indirme başlamadan hemen önce video bilgisiyle çağrılır (kimlik, başlık, kapak)."""
+    bilgi_geldi(info): indirme başlamadan hemen önce video bilgisiyle çağrılır (kimlik, başlık, kapak);
+    parca: kaydırmalı Instagram gönderisinde sadece bu sıradaki (1'den başlar) öğe iner;
+    ad: verilirse dosya adı (uzantısız) şablon yerine bu olur."""
     if aralik:  # kırpma: ilerlemeyi görebilmek için ffmpeg'i kendimiz çalıştırıyoruz
         return kirp_indir(url, cozunurluk, aralik, klasor=klasor, on_ek=on_ek, iptal=iptal,
                           ilerle=donusum_ilerle, bilgi_geldi=bilgi_geldi, adim=adim)
@@ -430,6 +432,8 @@ def indir(url, cozunurluk, altyazi=None, hooks=None, adim=None, klasor=None, on_
             raise Duraklatildi()
 
     sablon = SES_SABLONU if cozunurluk == SES_SECENEGI else SABLON
+    if ad:
+        sablon = ad.replace("%", "%%") + ".%(ext)s"
     if aralik:  # kırpılan parça tam videonun üstüne yazmasın
         sablon = sablon.replace(".%(ext)s", f" [{sure_yaz(aralik[0])}-{sure_yaz(aralik[1])}].%(ext)s")
 
@@ -443,6 +447,8 @@ def indir(url, cozunurluk, altyazi=None, hooks=None, adim=None, klasor=None, on_
         "quiet": bool(hooks),
         "noprogress": bool(hooks),
     }
+    if parca:
+        ayar.update({"noplaylist": False, "playlist_items": str(parca)})
     if bilgi_geldi:
         def suzgec(info, *, incomplete=False):  # yt-dlp'nin "indirmeden önce" kancası; None = indir
             if not incomplete:
@@ -483,7 +489,8 @@ def indir(url, cozunurluk, altyazi=None, hooks=None, adim=None, klasor=None, on_
 
     if not dosyalar and info:
         # Dosya zaten inmişse yt-dlp MoveFiles'ı çalıştırmaz; yolu bilgiden al
-        for d in info.get("requested_downloads") or []:
+        girdiler = [info] + [g for g in (info.get("entries") or []) if g]  # playlist_items (gönderi öğesi) → liste
+        for d in (d for g in girdiler for d in (g.get("requested_downloads") or [])):
             if d.get("filepath") and os.path.exists(d["filepath"]):
                 dosyalar.append(d["filepath"])
 
@@ -920,6 +927,230 @@ def kirp_indir(url, cozunurluk, aralik, klasor=None, on_ek="", iptal=None, ilerl
         raise RuntimeError(("Seçilen parça indirilemedi. " + hata.splitlines()[-1][:160]) if hata else "Seçilen parça indirilemedi.")
     os.replace(gecici, cikti)
     return [cikti]
+
+
+
+# ---------- Instagram gönderisi (fotoğraf / kaydırmalı) ----------
+# yt-dlp gönderideki resimlerin adreslerini "thumbnails" olarak verir ama fotoğrafı kendisi indirmez
+# ("There is no video in this post"). Biz gönderiyi işlemeden (process=False) okuyup fotoğrafları kendimiz indiririz.
+INSTAGRAM_GONDERI = re.compile(r"https?://(?:www\.)?instagram\.com/(?:[\w.]+/)?p/([\w-]+)", re.I)
+INSTAGRAM_BASLIK = {"Referer": "https://www.instagram.com/"}
+
+
+def _gonderi_basligi(info):
+    """Açıklamanın ilk satırı (dosya adı ve liste için kısa); yoksa "Gönderi"."""
+    aciklama = (info.get("description") or "").strip().splitlines()
+    ad = re.sub(r"\s+", " ", aciklama[0]).strip() if aciklama else ""
+    if len(ad) > 60:
+        ad = ad[:60].rsplit(" ", 1)[0] + "…"
+    return ad or "Gönderi"
+
+
+def _resim_boyu(r):
+    """(genişlik, kırpılmış_mı). Boyut yazılmamışsa adresteki "stp=…_p1080x1080" / "s150x150" ipucundan okunur;
+    hiç boyut ipucu olmayan adres orijinal (tam boy) resimdir. "c0.408.3280.3280a" = kare kırpılmış kopya."""
+    if r.get("width"):
+        return r["width"], False
+    stp = (re.search(r"[?&]stp=([^&]+)", r.get("url") or "") or [None, ""])[1]
+    kirpik = bool(re.match(r"c\d", stp))
+    m = re.search(r"(?:^|_)[ps](\d+)x(\d+)", stp)
+    return (int(m.group(1)) if m else 100000), kirpik
+
+
+def _resim_puani(r):
+    genislik, kirpik = _resim_boyu(r)
+    return (not kirpik, genislik)
+
+
+def gonderi_bilgisi(url):
+    """Instagram gönderisindeki fotoğraf ve videolar: {id, baslik, kanal, ogeler: [{sira, tur, adres, kapak}]}.
+    tur "foto" ise adres en büyük resmin adresidir (bir süre sonra geçersizleşir, gerekirse yeniden sorulur)."""
+    with YDL({"quiet": True, "no_warnings": True, "skip_download": True, "ignore_no_formats_error": True}) as ydl:
+        info = ydl.extract_info(url, download=False, process=False)
+    girdiler = list(info.get("entries") or []) if info.get("_type") == "playlist" else [info]
+    ogeler = []
+    for sira, e in enumerate(girdiler, 1):
+        resimler = [r for r in e.get("thumbnails") or [] if r.get("url")]
+        if not resimler:
+            continue
+        buyuk = max(resimler, key=_resim_puani)
+        kucukler = [r for r in resimler if _resim_boyu(r)[0] >= 150]
+        kucuk = min(kucukler, key=lambda r: _resim_boyu(r)[0]) if kucukler else buyuk
+        ogeler.append({"sira": sira, "tur": "video" if e.get("formats") else "foto",
+                       "adres": buyuk["url"], "kapak": kucuk["url"], "id": e.get("id") or info.get("id")})
+    return {"id": info.get("id"), "baslik": _gonderi_basligi(info),
+            "kanal": info.get("channel") or info.get("uploader") or "", "ogeler": ogeler}
+
+
+UZANTILAR = {"image/webp": "webp", "image/png": "png", "image/heic": "heic", "image/avif": "avif", "image/jpeg": "jpg",
+             "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac",
+             "audio/ogg": "ogg", "audio/opus": "opus", "audio/wav": "wav", "audio/x-wav": "wav"}
+
+
+def foto_indir(adres, yol, iptal=None, ilerle=None):
+    """Resmi indirir; uzantıyı sunucunun söylediği türe göre koyar (genelde .jpg). Dosyanın yolunu döndürür."""
+    return dosya_indir(adres, yol, iptal, ilerle, varsayilan="jpg", basliklar=INSTAGRAM_BASLIK)
+
+
+def dosya_indir(adres, yol, iptal=None, ilerle=None, varsayilan="jpg", basliklar=None):
+    """Tek bir dosyayı doğrudan indirir; uzantı sunucunun söylediği türden (bilinmiyorsa adresten, o da yoksa
+    varsayılan). Aynı adda dosya varsa " (2)" ekler. ilerle(inen, toplam, hız). Dosyanın yolunu döndürür."""
+    with YDL({"quiet": True, "no_warnings": True}) as ydl:
+        yanit = ydl.urlopen(yt_dlp.networking.Request(adres, headers=basliklar or {}))
+        tur = (yanit.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        adresten = re.search(r"\.(mp3|m4a|aac|ogg|opus|wav|jpe?g|png|webp)(?:$|[?#])", yanit.url or adres, re.I)
+        uzanti = UZANTILAR.get(tur) or (adresten.group(1).lower() if adresten else varsayilan)
+        yol = f"{yol}.{uzanti}"
+        sayi = 2
+        while os.path.exists(yol):  # aynı gönderi ikinci kez inerse üstüne yazma
+            yol = re.sub(r"(?: \(\d+\))?\.(\w+)$", f" ({sayi}).\\1", yol)
+            sayi += 1
+        toplam = int(yanit.headers.get("Content-Length") or 0)
+        gecici, indi, basla = yol + ".part", 0, time.monotonic()
+        try:
+            with open(gecici, "wb") as f:
+                while True:
+                    if iptal and iptal():
+                        raise IptalEdildi()
+                    parca = yanit.read(65536)
+                    if not parca:
+                        break
+                    f.write(parca)
+                    indi += len(parca)
+                    if ilerle:
+                        gecen = time.monotonic() - basla
+                        ilerle(indi, toplam, indi / gecen if gecen > 0 else 0)
+        except BaseException:
+            if os.path.exists(gecici):
+                os.remove(gecici)
+            raise
+    os.replace(gecici, yol)
+    return yol
+
+
+# ---------- Spotify podcast'i (herkese açık RSS'ten) ----------
+# Spotify'ın kendi ses dosyaları kilitli (DRM) ve bunu aşmıyoruz. Ama podcast'lerin çoğunu sahibi herkese açık bir RSS
+# akışıyla da yayınlar; Spotify sadece onu gösterir. Spotify'ın açık "embed" sayfasından bölüm ve podcast adını okuyup
+# Apple'ın açık podcast dizininden RSS'i buluyoruz, bölümün mp3'ünü oradan (sahibinin yayınladığı yerden) indiriyoruz.
+SPOTIFY_PODCAST = re.compile(r"https?://open\.spotify\.com/(?:intl-[\w-]+/)?(episode|show)/(\w+)", re.I)
+
+
+class PodcastBulunamadi(Exception):
+    """Kullanıcıya gösterilecek Türkçe açıklamayla."""
+
+
+def _getir(adres):
+    with YDL({"quiet": True, "no_warnings": True}) as ydl:
+        return ydl.urlopen(yt_dlp.networking.Request(adres)).read()
+
+
+def _sade(metin):
+    return re.sub(r"[\W_]+", "", (metin or "").casefold())
+
+
+def spotify_podcast(url):
+    """Spotify bölüm (ya da podcast: en yeni bölümü) linki -> {program, bolum, adres, boyut, kapak}."""
+    import json
+    import urllib.parse
+    import xml.etree.ElementTree as ET
+    from email.utils import parsedate_to_datetime
+    from datetime import datetime
+
+    tur, kimlik = SPOTIFY_PODCAST.match(url).groups()
+    sayfa = _getir(f"https://open.spotify.com/embed/{tur.lower()}/{kimlik}").decode("utf-8", "replace")
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', sayfa, re.S)
+    if not m:
+        raise PodcastBulunamadi("Spotify sayfasını okuyamadım.")
+    e = json.loads(m.group(1))["props"]["pageProps"]["state"]["data"]["entity"]
+    if e.get("isAudiobook") or e.get("type") != "episode":
+        raise PodcastBulunamadi("Bu bir podcast bölümü değil (sesli kitap ya da şarkı); Spotify bunları kilitli veriyor.")
+    bolum, program = e.get("title") or e.get("name") or "", e.get("subtitle") or ""
+    tarih = ((e.get("releaseDate") or {}).get("isoString") or "")[:10]
+    kapaklar = sorted(e.get("relatedEntityCoverArt") or (e.get("coverArt") or {}).get("sources") or [],
+                      key=lambda k: k.get("maxWidth") or 0)
+    kapak = kapaklar[-1]["url"] if kapaklar else ""
+
+    # Apple'ın herkese açık podcast dizini: podcast adı -> RSS adresi
+    rss = None
+    for ulke in ("tr", "us"):
+        q = urllib.parse.urlencode({"media": "podcast", "term": program, "country": ulke, "limit": 25})
+        for sonuc in json.loads(_getir(f"https://itunes.apple.com/search?{q}"))["results"]:
+            if sonuc.get("feedUrl") and _sade(sonuc.get("collectionName")) == _sade(program):
+                rss = sonuc["feedUrl"]
+                break
+        if rss:
+            break
+    if not rss:
+        raise PodcastBulunamadi(f"\"{program}\" sadece Spotify'da yayınlanıyor; açık bir kaynağı yok, indiremiyorum.")
+
+    kok = ET.fromstring(_getir(rss))
+    ITUNES = "{http://www.itunes.com/dtds/podcast-1.0.dtd}"
+    kanal_resmi = kok.find(f"channel/{ITUNES}image")
+    kanal_kapagi = kanal_resmi.get("href") if kanal_resmi is not None else ""
+    adaylar = []
+    for oge in kok.iter("item"):
+        ek = oge.find("enclosure")
+        if ek is None or not ek.get("url"):
+            continue
+        baslik = oge.findtext("title") or ""
+        try:
+            gun = parsedate_to_datetime(oge.findtext("pubDate")).date().isoformat()
+        except Exception:
+            gun = ""
+        adaylar.append((baslik, gun, ek.get("url"), None,
+                        (oge.find(f"{ITUNES}image") is not None and oge.find(f"{ITUNES}image").get("href")) or ""))
+    bulunan = next((a for a in adaylar if _sade(a[0]) == _sade(bolum)), None)
+    if not bulunan and tarih:  # başlık biraz farklı yazılmış olabilir: aynı gün yayınlanan ve adı birbirini içeren
+        bulunan = next((a for a in adaylar if a[1] == tarih and (_sade(bolum) in _sade(a[0]) or _sade(a[0]) in _sade(bolum))),
+                       None)
+    if not bulunan:
+        raise PodcastBulunamadi(f"\"{bolum}\" bölümünü podcast'in açık yayınında bulamadım (sadece Spotify'a özel olabilir).")
+    return {"program": program, "bolum": bolum, "adres": bulunan[2],
+            "kapak": (kapaklar[0]["url"] if kapaklar else "") or bulunan[4] or kanal_kapagi,  # listede küçüğü yeter
+            "kapakBuyuk": bulunan[4] or kanal_kapagi or kapak,  # dosyaya gömülecek: bölümün kendi kapağı (genelde 3000 px)
+            "tarih": tarih, "enYeni": tur.lower() == "show"}
+
+
+def ses_etiketle(yol, etiket=None, kapak_adresi=None, en_fazla=1400):
+    """Ses dosyasına (mp3/m4a) kapak resmini ve başlık/sanatçı/albüm/tarih bilgisini gömer; ses yeniden
+    kodlanmaz (-c copy). Kapak en fazla `en_fazla` piksele küçültülür. Bir şey ters giderse dosya olduğu gibi kalır."""
+    kok, uzanti = os.path.splitext(yol)
+    ham, jpg, gecici = kok + ".kapak.img", kok + ".kapak.jpg", kok + ".etiketli" + uzanti
+    try:
+        girdiler, haritalar, kapak_ayari = ["-i", yol], ["-map", "0:a"], []
+        if kapak_adresi:
+            try:
+                with YDL({"quiet": True, "no_warnings": True}) as ydl, ydl.urlopen(kapak_adresi) as cevap, \
+                        open(ham, "wb") as f:
+                    f.write(cevap.read())
+                subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", ham,
+                                "-vf", f"scale='min({en_fazla},iw)':-2", "-q:v", "3", jpg], check=True, timeout=60)
+                girdiler += ["-i", jpg]
+                haritalar += ["-map", "1:0"]
+                kapak_ayari = ["-disposition:v", "attached_pic"]
+                if uzanti.lower() == ".mp3":
+                    kapak_ayari += ["-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)"]
+            except Exception as e:
+                print("[etiket] kapak alınamadı:", e, flush=True)
+        bilgiler = []
+        for anahtar, deger in (etiket or {}).items():
+            if deger:
+                bilgiler += ["-metadata", f"{anahtar}={deger}"]
+        if len(girdiler) == 2 and not bilgiler:
+            return yol
+        komut = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *girdiler, *haritalar, "-c", "copy",
+                 *kapak_ayari, *bilgiler]
+        if uzanti.lower() == ".mp3":
+            komut += ["-id3v2_version", "3"]
+        subprocess.run(komut + [gecici], check=True, timeout=300)
+        os.replace(gecici, yol)
+    except Exception as e:
+        print("[etiket] gömülemedi:", e, flush=True)
+    finally:
+        for f in (ham, jpg, gecici):
+            if os.path.exists(f):
+                os.remove(f)
+    return yol
 
 
 def dosya_kalitesi(yol):

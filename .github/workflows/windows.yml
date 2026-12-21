@@ -20,7 +20,7 @@ jobs:
           python-version: "3.13"
       - name: Paketle
         shell: powershell
-        run: powershell -ExecutionPolicy Bypass -File windows\paketle.ps1
+        run: powershell -ExecutionPolicy Bypass -File araclar\windows\paketle.ps1
       - name: Deneme sürümüne yükle
         if: github.ref == 'refs/heads/windows'
         uses: softprops/action-gh-release@v2

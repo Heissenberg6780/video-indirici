@@ -5,13 +5,13 @@
 # Mac paketinde olduğu gibi tam Python taşınır: yt-dlp açılışta kendini güncelleyebilsin diye
 # (PyInstaller gibi dondurulmuş paketlerde yeni yt-dlp devreye giremiyor).
 # GitHub Actions (windows-latest) bunu çalıştırır; Windows'ta elle de çalışır:
-#   powershell -ExecutionPolicy Bypass -File windows\paketle.ps1
+#   powershell -ExecutionPolicy Bypass -File araclar\windows\paketle.ps1
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
-Set-Location (Split-Path $PSScriptRoot -Parent)
+Set-Location (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent)  # proje kökü
 
 $PY = "python"
-$SURUM = & $PY -c "import surum; print(surum.SURUM)"
+$SURUM = & $PY -c "import sys; sys.path.insert(0, 'kaynak'); import surum; print(surum.SURUM)"
 $PYV = & $PY -c "import sys; print('%d.%d.%d' % sys.version_info[:3])"
 $KISA = & $PY -c "import sys; print('%d%d' % sys.version_info[:2])"
 $CIKIS = "dist\windows"
@@ -41,11 +41,12 @@ if (-not $deno) { throw "deno.exe bulunamadı" }
 Copy-Item $deno.FullName "$KOK\python\deno.exe"
 
 Write-Host "Uygulama dosyaları"
-Copy-Item app.py, arayuz.html, secimli_indir.py, guncelleme.py, surum.py, sistem.py, yer-imi.html, hasbik.ico "$KOK\app\"
+$dosyalar = "app.py", "arayuz.html", "secimli_indir.py", "guncelleme.py", "surum.py", "sistem.py", "yer-imi.html", "hasbik.ico"
+Copy-Item ($dosyalar | ForEach-Object { "kaynak\$_" }) "$KOK\app\"
 
 Write-Host "Hasbik.exe derleniyor"
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-& $csc /nologo /target:winexe /win32icon:hasbik.ico "/out:$KOK\Hasbik.exe" /r:System.Windows.Forms.dll windows\Baslat.cs
+& $csc /nologo /target:winexe /win32icon:kaynak\hasbik.ico "/out:$KOK\Hasbik.exe" /r:System.Windows.Forms.dll araclar\windows\Baslat.cs
 if ($LASTEXITCODE -ne 0) { throw "Hasbik.exe derlenemedi" }
 
 Write-Host "Kontrol"

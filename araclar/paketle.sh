@@ -2,11 +2,11 @@
 # Hasbik'i paylaşılabilir tek parça uygulama olarak paketler.
 # Çıktı: dist/Hasbik.app ve GitHub'a yüklenecek dist/VideoIndirici.zip
 # (zip'in adı bilerek eski: eski sürümler güncellemeyi bu adla arıyor)
-# Kullanım: ./paketle.sh   (Apple çipli Mac'te, proje klasöründe)
+# Kullanım: bash araclar/paketle.sh   (Apple çipli Mac'te)
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."   # proje kökü: kaynak/, .venv, Hasbik.app ve dist burada
 
-SURUM=$(sed -n 's/^SURUM = "\(.*\)"/\1/p' surum.py)
+SURUM=$(sed -n 's/^SURUM = "\(.*\)"/\1/p' kaynak/surum.py)
 PY_HEDEF=$(readlink .venv/bin/python)                    # .../cpython-3.13-macos-aarch64-none/bin/python3.13
 PY_KOK=$(cd -P "$(dirname "$PY_HEDEF")/.." && pwd -P)   # uv kısayol (symlink) klasörünü gerçek klasöre çevir
 SITE=.venv/lib/python3.13/site-packages
@@ -28,7 +28,7 @@ rm -rf "$PYLIB/site-packages/_virtualenv."*
 cp .venv/bin/deno "$R/python/bin/deno"
 
 echo "▶ Uygulama dosyaları"
-cp app.py arayuz.html secimli_indir.py guncelleme.py surum.py sistem.py yer-imi.html "$R/app/"
+cp kaynak/{app.py,arayuz.html,secimli_indir.py,guncelleme.py,surum.py,sistem.py,yer-imi.html} "$R/app/"
 cp "Hasbik.app/Contents/Resources/ikon.icns" "$R/"
 cp "Hasbik.app/Contents/Info.plist" "$APP/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$SURUM" "$APP/Contents/Info.plist"

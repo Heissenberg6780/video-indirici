@@ -8,3 +8,20 @@ paketle.log
 CLAUDE.md
 Karakter/
 *.code-workspace
+
+# Proje Başlatıcı
+.env
+.env.*
+*.key
+*.pem
+!.env.example
+
+# Çalışma notları: depo herkese açık, bunlar yalnız bu Mac'te kalır
+/AGENTS.md
+/PROJE.md
+/DURUM.md
+/belgeler/
+/arsiv/
+/hafiza/
+/tarifler/
+/malzeme/

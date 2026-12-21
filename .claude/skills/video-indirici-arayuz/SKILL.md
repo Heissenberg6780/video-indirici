@@ -9,7 +9,7 @@ description: Hasbik (eski adı Video İndirici) uygulamasının görsel dili ve 
 
 Uygulama, şirin bir **3D çizgi film / gündüz gökyüzü** dünyası: yumuşak bulutlar, yeşil tepeler, parlak "şeker" düğmeler ve maskot **Pıtır**. Kullanıcı Türkçe konuşuyor ve Mac'e yeni alıştı; arayüz bir oyuncak kadar kolay olmalı. Yeni her parça bu dünyaya ait görünmeli; "standart web sitesi" görünümü (düz gri düğmeler, ince çizgili tablolar, kurumsal mavi) istemiyoruz.
 
-Bu dosya `arayuz.html`'deki gerçek koddan çıkarıldı. Kodla bu dosya çelişirse kod doğrudur; dosyayı güncelle.
+Bu dosya `kaynak/arayuz.html`'deki gerçek koddan çıkarıldı. Kodla bu dosya çelişirse kod doğrudur; dosyayı güncelle.
 
 ## Teknik çerçeve (değişmez)
 
@@ -89,7 +89,7 @@ Anlam renkleri: **yeşil** = bitti/başarı, **mor** = "Mac için hazırlanıyor
 
 ## Test (her arayüz değişikliğinden sonra)
 
-1. Pencereyi bir test betiğinden aç (`webview.create_window(..., width=460, height=720)`), **öne getir** (`AppKit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)`; arkada kalan pencerede WebKit animasyonları donar ve ekran boş/yarım görünür), ekranı `evaluate_js` ile sür (`$('link').value='...'; $('ara').click()`). JS hatalarını yakalamak için `<script>`'in başına `window.onerror` ile bir dizi ekle.
+1. Pencereyi bir test betiğinden aç (`sys.path.insert(0, "kaynak")`, `import app`; `webview.create_window(..., width=460, height=720)`), **öne getir** (`AppKit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)`; arkada kalan pencerede WebKit animasyonları donar ve ekran boş/yarım görünür), ekranı `evaluate_js` ile sür (`$('link').value='...'; $('ara').click()`). JS hatalarını yakalamak için `<script>`'in başına `window.onerror` ile bir dizi ekle.
 2. Pencereyi `Quartz.CGWindowListCopyWindowInfo` ile PID'den bul, `screencapture -x -o -l <pencere_no>` ile çek ve **resme bak**.
 3. Testte `secimli_indir.OUT` ve `app.GECMIS` geçici klasöre çevrilir; kullanıcının İndirilenler'i kirletilmez. Panoya dokunacaksan önce yedekle, sonra geri koy.
 4. Ekran görüntüsünde kişisel bilgi (sohbet listesi vb.) çıkarsa işin bitince dosyayı sil.

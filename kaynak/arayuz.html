@@ -892,10 +892,14 @@
 
   // Listedeki işlere göre doğru kelime: hepsi müzikse "şarkı", hepsi videoysa "video", karışıksa "indirme"
   const sesMi = (is) => String(is.kalite || '').startsWith('M4A');
+  const fotoMu = (is) => String(is.kalite || '') === 'Fotoğraf';
+  const podcastMu = (is) => String(is.kalite || '') === 'Podcast';
   function isAdi(liste) {
-    const ses = liste.filter(sesMi).length;
+    const ses = liste.filter(sesMi).length, foto = liste.filter(fotoMu).length, pod = liste.filter(podcastMu).length;
     if (liste.length && ses === liste.length) return 'şarkı';
-    return ses ? 'indirme' : 'video';
+    if (liste.length && foto === liste.length) return 'fotoğraf';
+    if (liste.length && pod === liste.length) return 'bölüm';
+    return ses || foto || pod ? 'indirme' : 'video';
   }
   const buyukHarf = (k) => k.charAt(0).toLocaleUpperCase('tr-TR') + k.slice(1);
   const kaliteYaz = (k) => String(k || '').replace(/^M4A/, 'Müzik');  // kullanıcıya "M4A" değil "Müzik"
@@ -1001,11 +1005,15 @@
     if (!api) return;
     const muzikLinki = muzikLinkiMi(metin);
     const muzikIcin = muzikLinki || (ayar && ayar.mod === 'muzik');
-    $('arama-yazi').textContent = muzikIcin ? 'Şarkıya bakıyorum…' : 'Videoya bakıyorum…';
+    const gonderiMi = /instagram\.com\/(?:[\w.]+\/)?p\//i.test(metin);
+    const podcastMi = /open\.spotify\.com\/(?:intl-[\w-]+\/)?(?:episode|show)\//i.test(metin);
+    $('arama-yazi').textContent = podcastMi ? 'Podcast\'e bakıyorum…' : gonderiMi ? 'Gönderiye bakıyorum…'
+      : muzikIcin ? 'Şarkıya bakıyorum…' : 'Videoya bakıyorum…';
     durum('araniyor');
     sonMetin = metin;
     const sonuc = await api.bilgi_al(metin);
     if (sonuc.hata) { hataGoster(sonuc.hata, sonuc.detay || '', !!sonuc.tekrar); return; }
+    if (sonuc.tur === 'gonderi') { gonderiIndir(sonuc); return; }
     secimBilgi = sonuc;
     if (muzikIcin && !sorZorla) {  // müzik modu ya da YouTube Music linki: kalite sormadan en iyi ses
       const ses = sonuc.secenekler.find((x) => x.kalite === 'M4A');
@@ -1105,6 +1113,22 @@
     }
     indirmeyeBasla(s);
     ipucuGoster('⚡ Akıllı mod: ' + KALITE_ADLARI[ayar.kalite] + `. Seçmek istersen ${TUS} ile "Hadi bakalım!"a bas.`);
+  }
+
+  // ---------- Instagram gönderisi: fotoğraflar (ve kaydırmalı gönderideki videolar) sormadan iner ----------
+  async function gonderiIndir(g) {
+    $('pano-ipucu').classList.remove('acik');
+    const yeniler = await api.ekle({ videolar: g.videolar, deger: { h: null, genel: true }, kalite: 'En iyi',
+                                     liste: g.klasor });
+    $('link').value = '';
+    if (yeniler && yeniler.zatenIniyor) { ipucuGoster('Bu gönderi zaten iniyor 🙂'); durum('indirmeler'); return; }
+    yeniler.forEach(isGuncelle);
+    durum('indirmeler');
+    const parcalar = [g.fotolar && g.fotolar + ' fotoğraf', g.videoSayisi && g.videoSayisi + ' video'].filter(Boolean);
+    if (g.ipucu) { ipucuGoster(g.ipucu); return; }
+    ipucuGoster(g.videolar.length > 1
+      ? `📸 Instagram gönderisi: ${parcalar.join(' ve ')} iniyor. Hepsi aynı klasörde toplanacak.`
+      : '📸 Instagram fotoğrafı en büyük haliyle iniyor.');
   }
 
   // ---------- kırpma (isteğe bağlı) ----------
@@ -1232,7 +1256,8 @@
     d.querySelector('.satir-btn.paylas').hidden = is.durum !== 'bitti';
     const durdur = d.querySelector('.satir-btn.durdur');
     const durdurulabilir = ['sirada', 'basliyor', 'indiriliyor'].includes(is.durum);
-    durdur.hidden = is.kirpik || !(durdurulabilir || is.durum === 'duraklatildi');
+    // kırpılan parça ile doğrudan inen dosya (podcast, fotoğraf) duraklatılamaz
+    durdur.hidden = is.kirpik || podcastMu(is) || fotoMu(is) || !(durdurulabilir || is.durum === 'duraklatildi');
     durdur.innerHTML = ikon(is.durum === 'duraklatildi' ? 'play' : 'pause', 15);
     durdur.title = is.durum === 'duraklatildi' ? 'Devam et' : 'Duraklat';
     let yuzde = is.yuzde, solYazi = '', sagYazi = '';
@@ -1243,7 +1268,7 @@
         solYazi = (is.kirpik ? 'Parça hazırlanıyor %' : '%') + Math.floor(is.yuzde) + (is.hiz ? ' · ' + hiziYaz(is.hiz) : '');
         sagYazi = kalanYaz(kalanTahmin(is));
         break;
-      case 'birlestir': solYazi = 'Görüntü ve ses birleşiyor…'; yuzde = 100; break;
+      case 'birlestir': solYazi = podcastMu(is) ? 'Kapak ekleniyor…' : 'Görüntü ve ses birleşiyor…'; yuzde = 100; break;
       case 'donusum':
         solYazi = 'Mac için hazırlanıyor %' + Math.floor(is.yuzde);
         sagYazi = kalanYaz(kalanTahmin(is));
@@ -1271,6 +1296,9 @@
     const biten = liste.filter(i => i.durum === 'bitti').length;
     const duran = liste.filter(i => i.durum === 'duraklatildi').length;
     const ad = isAdi(liste.filter((i) => i.durum !== 'iptal'));
+    // Fotoğraf/podcast varken müzik modunda bile "+ Yeni şarkı" demesin
+    if (['fotoğraf', 'bölüm', 'indirme'].includes(ad)) $('yeni').textContent = '+ Yeni indirme';
+    else modCiz();
     const hatali = liste.filter((i) => i.durum === 'hata').length;
     let yazi;
     if (aktif.length) {
@@ -1302,9 +1330,10 @@
         if (turHata) mesaj = (turBiten.length ? mesaj + ', ' : '') + turHata + ' tanesi inemedi';
         api.bildirim(turBiten.length ? buyukHarf(ad) + ' hazır! 🎉' : 'İndirme olmadı 😕', mesaj);
       }
+      const buTurIndi = turBiten.length > 0;  // sadece iptal/hata ile biten tur kutlanmaz (eski bitenler sayılmaz)
       turBiten = []; turBitenNo = []; turHata = 0;
-      if (biten && uzakta) bekleyenKutlama = true;  // konfetiyi kaçırma: dönünce kutla
-      else if (biten) {
+      if (buTurIndi && uzakta) bekleyenKutlama = true;  // konfetiyi kaçırma: dönünce kutla
+      else if (buTurIndi) {
         konfeti();
         document.body.classList.add('kutlama');
         setTimeout(() => document.body.classList.remove('kutlama'), 2600);
@@ -1420,7 +1449,7 @@
           const k = String(g.kalite || '');
           const h = parseInt(k.replace(/^en fazla /, ''), 10);
           const yeniler = await api.ekle({ videolar: [{ url: g.url, baslik: g.baslik, kapak: g.kapak || '' }],
-            deger: sesMi(g) ? 'ses' : { h: isNaN(h) ? null : h, genel: true }, kalite: k.split(' · ')[0], liste: '' });
+            deger: g.secim || (sesMi(g) ? 'ses' : { h: isNaN(h) ? null : h, genel: true }), kalite: k.split(' · ')[0], liste: '' });
           if (yeniler && !yeniler.zatenIniyor) yeniler.forEach(isGuncelle);
           durum('indirmeler');
         };
