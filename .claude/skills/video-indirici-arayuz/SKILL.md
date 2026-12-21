@@ -55,6 +55,7 @@ Anlam renkleri: **yeşil** = bitti/başarı, **mor** = "Mac için hazırlanıyor
 - **`.alt-dugme`**: sol alttaki "Ayarlar" hapı (üst köşeler başlıkla çakıştığı için oraya yeni düğme koyma).
 - **Ayarlar parçaları:** `.ayar` (beyaz kutu), `.cip` (seçilebilir hap; seçili olan `aria-pressed="true"` → turuncu), `.anahtar` (checkbox'tan yapılmış yeşil aç/kapa düğmesi), `.kaydedildi` (kısa "Kaydedildi ✓").
 - **`.kirp`**: iki tutamaçlı kırpma çubuğu (üst üste iki `input[type=range]`, sadece tutamaçlar tıklanır; seçili aralık `.kirp-secili`).
+- **`#oto-perde`** (`.perde`): otomatik müzikte kopyalanan çalma listesi için "Hepsini indir / Vazgeç" sorusu. `body.oto`: giriş ekranının alt yazısı "Otomatik müzik açık" olur. `.satir.gidiyor`: biten otomatik şarkı sağa kayıp kaybolur (`isKaldir(no)`).
 - **`.birak`**: sürükle-bırak sırasında `body.surukle` ile çıkan kesik çizgili perde.
 - **Satır düğmeleri:** sırayla `.paylas` (bitti), `.durdur` (duraklat/devam, sarı), `.ana` (iptal ✕ / klasör / tekrar).
 

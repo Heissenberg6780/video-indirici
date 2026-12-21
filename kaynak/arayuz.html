@@ -63,6 +63,8 @@
   body[data-durum="indirmeler"] .maskot-alan,
   body[data-durum="gecmis"] .maskot-alan,
   body[data-durum="ayarlar"] .maskot-alan { width: 130px; height: 124px; margin-top: 2px; margin-bottom: 0; flex-shrink: 0; }
+  /* alçak pencerede giriş kartının son satırı dışarı taşmasın: Pıtır biraz küçülür */
+  @media (max-height: 670px) { body[data-durum="bos"] .maskot-alan { width: 150px; height: 144px; margin-top: 6px; } }
 
   .kart {
     position: relative; z-index: 3; width: 100%; max-width: 560px; margin-top: 4px;
@@ -84,6 +86,10 @@
   body[data-durum="hata"]        #p-hata { display: flex; }
 
   .baloncuk { font-size: 17px; font-weight: 800; text-align: center; margin-bottom: 14px; }
+  .oto-yazi { display: none; }
+  body.oto .oto-yazi { display: block; }
+  body.oto #giris-alt { display: none; }
+  .oto-yazi b { display: flex; align-items: center; justify-content: center; gap: 6px; color: #20914F; font-weight: 900; }
   .alt-yazi { font-size: 13px; color: var(--yazi-soluk); text-align: center; line-height: 1.4; }
 
   /* ---------- giriş ---------- */
@@ -282,6 +288,8 @@
   .ayar-aciklama { font-size: 11.5px; font-weight: 700; color: var(--yazi-soluk); line-height: 1.4; }
   .oturum-durum { font-size: 12px; font-weight: 800; line-height: 1.4; color: var(--yazi-soluk); }
   .oturum-durum:empty { display: none; }
+  .izin-btn { align-self: flex-start; margin: 2px 0 6px; }
+  .izin-btn[hidden] { display: none; }
   .oturum-durum.iyi { color: #20914F; }
   .oturum-durum.uyari { color: var(--turuncu-koyu); }
   .ayar-klasor { display: flex; align-items: center; gap: 8px; }
@@ -309,6 +317,7 @@
   }
   .yer-imi:active { cursor: grabbing; }
   @keyframes yerImiDurt { 0%,100% { transform: none; } 45% { transform: translateY(-3px) rotate(-2deg); } 55% { transform: translateY(-3px) rotate(2deg); } }
+  .ayar > .anahtar-satir { display: flex; }
   .anahtar-satir { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 800; cursor: pointer; }
   .anahtar { -webkit-appearance: none; appearance: none; flex-shrink: 0; width: 46px; height: 28px; border-radius: 999px; background: #D5DEE8; position: relative; cursor: pointer; transition: background .2s; box-shadow: inset 0 2px 4px rgba(60,110,160,.25); }
   .anahtar::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.2); transition: transform .25s cubic-bezier(.2,1.4,.4,1); }
@@ -339,6 +348,9 @@
     background: rgba(255,255,255,.85); box-shadow: 0 3px 0 rgba(160,195,225,.5);
     animation: belir .35s cubic-bezier(.2,1.4,.4,1);
   }
+  .satir.gidiyor { opacity: 0; transform: translateX(26px) scale(.96); transition: opacity .3s, transform .3s; }
+  .satir.kapaniyor { flex-shrink: 0; height: 0 !important; padding-top: 0; padding-bottom: 0; margin-bottom: -8px; overflow: hidden; transition: height .2s ease, padding .2s ease, margin .2s ease; }
+  #oto-ad { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
   .satir.tikla { cursor: pointer; }
   .satir.tikla:hover { background: #fff; }
   .satir-kapak { width: 62px; height: 40px; border-radius: 10px; flex-shrink: 0; overflow: hidden; background: linear-gradient(135deg, #CFE9FF, #A9D6FF); }
@@ -393,7 +405,7 @@
   .liste-ust .baloncuk { margin: 0; text-align: left; font-size: 16px; }
 
   .pano-ipucu { font-size: 12px; font-weight: 800; color: #2E9BEA; text-align: center; margin-top: 10px; display: none; }
-  .pano-ipucu.acik { display: block; animation: belir .4s cubic-bezier(.2,1.4,.4,1); }
+  .pano-ipucu.acik { display: flex; align-items: center; justify-content: center; gap: 6px; animation: belir .4s cubic-bezier(.2,1.4,.4,1); }
 
   .tost {
     position: fixed; left: 50%; bottom: 30px; transform: translate(-50%, 20px); z-index: 40;
@@ -580,6 +592,17 @@
       </div>
     </div>
   </div>
+  <div class="perde" id="oto-perde" role="dialog" aria-modal="true" aria-labelledby="oto-ad">
+    <div class="kart">
+      <div class="simge">🎧</div>
+      <div class="baloncuk" id="oto-ad" style="margin-bottom:6px"></div>
+      <p class="alt-yazi" id="oto-soru"></p>
+      <div class="iki-btn">
+        <button class="btn yesil" id="oto-evet">Hepsini indir</button>
+        <button class="btn beyaz" id="oto-hayir">Vazgeç</button>
+      </div>
+    </div>
+  </div>
   <div class="tost" id="tost" role="status" aria-live="polite"></div>
   <div class="bulut b1"></div><div class="bulut b2"></div><div class="bulut b3"></div>
   <div class="tepe t1"></div><div class="tepe t2"></div>
@@ -717,7 +740,8 @@
         </div>
         <div class="pano-ipucu" id="pano-ipucu"><span data-ikon="clipboard-paste" data-boyut="14"></span> Kopyaladığın linki buldum, hazır!</div>
         <button class="btn genis" id="ara">Hadi bakalım!</button>
-        <p class="alt-yazi" style="margin-top:14px">YouTube, Instagram, TikTok, X ve daha fazlası<br>Birden çok link ya da çalma listesi de olur</p>
+        <p class="alt-yazi" id="giris-alt" style="margin-top:14px">YouTube, Instagram, TikTok, X ve daha fazlası<br>Birden çok link ya da çalma listesi de olur</p>
+        <p class="alt-yazi oto-yazi" role="status" style="margin-top:14px"><b><span data-ikon="headphones" data-boyut="15"></span>Otomatik müzik açık</b>YouTube Music'te linki kopyala, gerisi bende</p>
       </section>
 
       <!-- 2: aranıyor -->
@@ -800,6 +824,15 @@
             <div class="ayar-ad"><span data-ikon="download" data-boyut="16"></span>Aynı anda kaç video insin?</div>
             <div class="cipler" id="ayar-ayni"></div>
           </div>
+          <div class="ayar">
+            <div class="ayar-ad"><span data-ikon="file-music" data-boyut="16"></span>Şarkı dosyasının adı</div>
+            <div class="cipler" id="ayar-sarki-adi"></div>
+            <p class="ayar-aciklama" id="ayar-sarki-ornek"></p>
+          </div>
+          <div class="ayar">
+            <label class="anahtar-satir" for="ayar-oto"><span class="ayar-ad"><span data-ikon="headphones" data-boyut="16"></span>Otomatik müzik</span><input type="checkbox" class="anahtar" id="ayar-oto"></label>
+            <p class="ayar-aciklama">Hasbik açıkken YouTube Music'te bir şarkının linkini kopyalaman yeter: kendiliğinden iner, bitince ekrandan kalkar ve Geçmiş'te durur. Çalma listesi kopyalarsan önce sorarım.</p>
+          </div>
           <label class="ayar anahtar-satir" for="ayar-pano"><span class="ayar-ad"><span data-ikon="clipboard-paste" data-boyut="16"></span>Kopyaladığım linki kendiliğinden al</span><input type="checkbox" class="anahtar" id="ayar-pano"></label>
           <label class="ayar anahtar-satir" for="ayar-bildirim"><span class="ayar-ad"><span data-ikon="bell" data-boyut="16"></span>Bitince bildirim gönder</span><input type="checkbox" class="anahtar" id="ayar-bildirim"></label>
           <div class="ayar sadece-mac">
@@ -807,7 +840,7 @@
             <p class="ayar-aciklama">YouTube Premium'un varsa hangi tarayıcıda giriş yaptığını seç: müzikler en yüksek kalitede (256 kbps) iner. Hesap bilgin sadece bu Mac'te, sadece YouTube için kullanılır.</p>
             <div class="cipler" id="ayar-oturum"></div>
             <p class="oturum-durum" id="oturum-durum" role="status"></p>
-            <button class="kucuk-link" id="disk-izni" hidden>Sistem Ayarları'nda izni aç</button>
+            <button class="btn mavi kucuk izin-btn" id="disk-izni" hidden>İzin ver</button>
           </div>
           <div class="ayar sadece-mac">
             <div class="ayar-ad"><span data-ikon="link" data-boyut="16"></span>Tarayıcıdan gönder</div>
@@ -840,7 +873,7 @@
 
 <script>
   // Lucide ikonları v1.84.0 (ISC lisansı, Lucide Icons and Contributors), internetsiz çalışsın diye gömülü
-  const IKON = {"check": "<svg class=\"lucide lucide-check\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M20 6 9 17l-5-5\"/>", "clipboard-paste": "<svg class=\"lucide lucide-clipboard-paste\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M12 14h8\"/> <path d=\"M16 4h2a2 2 0 012 2v2.37\"/> <path d=\"m17 17 3-3-3-3\"/> <path d=\"M8 4H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2v-.37\"/> <rect x=\"8\" y=\"2\" width=\"8\" height=\"4\" rx=\"1\"/>", "download": "<svg class=\"lucide lucide-download\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M12 15V3\"/> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/> <path d=\"m7 10 5 5 5-5\"/>", "film": "<svg class=\"lucide lucide-film\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/> <path d=\"M7 3v18\"/> <path d=\"M3 7.5h4\"/> <path d=\"M3 12h18\"/> <path d=\"M3 16.5h4\"/> <path d=\"M17 3v18\"/> <path d=\"M17 7.5h4\"/> <path d=\"M17 16.5h4\"/>", "folder-open": "<svg class=\"lucide lucide-folder-open\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"/>", "history": "<svg class=\"lucide lucide-history\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/> <path d=\"M3 3v5h5\"/> <path d=\"M12 7v5l4 2\"/>", "link": "<svg class=\"lucide lucide-link\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\"/> <path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\"/>", "music": "<svg class=\"lucide lucide-music\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19\"/> <circle cx=\"18\" cy=\"16\" r=\"3\"/> <circle cx=\"6\" cy=\"19\" r=\"3\"/>", "pause": "<svg class=\"lucide lucide-pause\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"/> <rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"/>", "play": "<svg class=\"lucide lucide-play\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\"/>", "rotate-ccw": "<svg class=\"lucide lucide-rotate-ccw\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/> <path d=\"M3 3v5h5\"/>", "scissors": "<svg class=\"lucide lucide-scissors\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <circle cx=\"6\" cy=\"6\" r=\"3\"/> <path d=\"M8.12 8.12 12 12\"/> <path d=\"M20 4 8.12 15.88\"/> <circle cx=\"6\" cy=\"18\" r=\"3\"/> <path d=\"M14.8 14.8 20 20\"/>", "settings": "<svg class=\"lucide lucide-settings\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"/> <circle cx=\"12\" cy=\"12\" r=\"3\"/>", "share": "<svg class=\"lucide lucide-share\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M12 2v13\"/> <path d=\"m16 6-4-4-4 4\"/> <path d=\"M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8\"/>", "sparkles": "<svg class=\"lucide lucide-sparkles\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\"/> <path d=\"M20 2v4\"/> <path d=\"M22 4h-4\"/> <circle cx=\"4\" cy=\"20\" r=\"2\"/>", "trash-2": "<svg class=\"lucide lucide-trash-2\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M10 11v6\"/> <path d=\"M14 11v6\"/> <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/> <path d=\"M3 6h18\"/> <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/>", "x": "<svg class=\"lucide lucide-x\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M18 6 6 18\"/> <path d=\"m6 6 12 12\"/>", "bell": "<svg class=\"lucide lucide-bell\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/> <path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>", "smile": "<svg class=\"lucide lucide-smile\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M15 10V9\"/> <path d=\"M16.472 15a6 6 0 01-8.943 0\"/> <path d=\"M9 10V9\"/> <circle cx=\"12\" cy=\"12\" r=\"10\"/>", "list-video": "<svg class=\"lucide lucide-list-video\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M21 5H3\"/> <path d=\"M10 12H3\"/> <path d=\"M10 19H3\"/> <path d=\"M15 12.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997a1 1 0 0 1-1.517-.86z\"/>"};
+  const IKON = {"file-music": "<svg class=\"lucide lucide-file-music\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M11.65 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v10.35\"/> <path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/> <path d=\"M8 20v-7l3 1.474\"/> <circle cx=\"6\" cy=\"20\" r=\"2\"/>", "headphones": "<svg class=\"lucide lucide-headphones\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3\"/>", "check": "<svg class=\"lucide lucide-check\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M20 6 9 17l-5-5\"/>", "clipboard-paste": "<svg class=\"lucide lucide-clipboard-paste\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M12 14h8\"/> <path d=\"M16 4h2a2 2 0 012 2v2.37\"/> <path d=\"m17 17 3-3-3-3\"/> <path d=\"M8 4H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2v-.37\"/> <rect x=\"8\" y=\"2\" width=\"8\" height=\"4\" rx=\"1\"/>", "download": "<svg class=\"lucide lucide-download\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M12 15V3\"/> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/> <path d=\"m7 10 5 5 5-5\"/>", "film": "<svg class=\"lucide lucide-film\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/> <path d=\"M7 3v18\"/> <path d=\"M3 7.5h4\"/> <path d=\"M3 12h18\"/> <path d=\"M3 16.5h4\"/> <path d=\"M17 3v18\"/> <path d=\"M17 7.5h4\"/> <path d=\"M17 16.5h4\"/>", "folder-open": "<svg class=\"lucide lucide-folder-open\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"/>", "history": "<svg class=\"lucide lucide-history\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/> <path d=\"M3 3v5h5\"/> <path d=\"M12 7v5l4 2\"/>", "link": "<svg class=\"lucide lucide-link\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\"/> <path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\"/>", "music": "<svg class=\"lucide lucide-music\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19\"/> <circle cx=\"18\" cy=\"16\" r=\"3\"/> <circle cx=\"6\" cy=\"19\" r=\"3\"/>", "pause": "<svg class=\"lucide lucide-pause\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"/> <rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"/>", "play": "<svg class=\"lucide lucide-play\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\"/>", "rotate-ccw": "<svg class=\"lucide lucide-rotate-ccw\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/> <path d=\"M3 3v5h5\"/>", "scissors": "<svg class=\"lucide lucide-scissors\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <circle cx=\"6\" cy=\"6\" r=\"3\"/> <path d=\"M8.12 8.12 12 12\"/> <path d=\"M20 4 8.12 15.88\"/> <circle cx=\"6\" cy=\"18\" r=\"3\"/> <path d=\"M14.8 14.8 20 20\"/>", "settings": "<svg class=\"lucide lucide-settings\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"/> <circle cx=\"12\" cy=\"12\" r=\"3\"/>", "share": "<svg class=\"lucide lucide-share\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M12 2v13\"/> <path d=\"m16 6-4-4-4 4\"/> <path d=\"M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8\"/>", "sparkles": "<svg class=\"lucide lucide-sparkles\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\"/> <path d=\"M20 2v4\"/> <path d=\"M22 4h-4\"/> <circle cx=\"4\" cy=\"20\" r=\"2\"/>", "trash-2": "<svg class=\"lucide lucide-trash-2\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M10 11v6\"/> <path d=\"M14 11v6\"/> <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/> <path d=\"M3 6h18\"/> <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/>", "x": "<svg class=\"lucide lucide-x\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M18 6 6 18\"/> <path d=\"m6 6 12 12\"/>", "bell": "<svg class=\"lucide lucide-bell\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/> <path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>", "smile": "<svg class=\"lucide lucide-smile\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M15 10V9\"/> <path d=\"M16.472 15a6 6 0 01-8.943 0\"/> <path d=\"M9 10V9\"/> <circle cx=\"12\" cy=\"12\" r=\"10\"/>", "list-video": "<svg class=\"lucide lucide-list-video\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M21 5H3\"/> <path d=\"M10 12H3\"/> <path d=\"M10 19H3\"/> <path d=\"M15 12.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997a1 1 0 0 1-1.517-.86z\"/>"};
   function ikon(ad, boyut = 18) {
     return `<svg class="ikon" viewBox="0 0 24 24" width="${boyut}" height="${boyut}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IKON[ad] || ''}</svg>`;
   }
@@ -866,10 +899,11 @@
     api = window.pywebview.api;
     ayar = await api.ayarlar();
     modCiz();
+    otoCiz();
     $('surum-yazi').textContent = 'v' + await api.surum();
     if (bekleyenLink) { linkIsle(bekleyenLink); bekleyenLink = null; }
     else if (!ayar.tanitim) tanitimAc();
-    else panoyaBak();
+    else panoyaBak(true);
     const yeni = await api.guncelleme_kontrol();
     if (yeni) {
       $('guncel-yazi').textContent = 'Yeni sürüm var: v' + yeni.surum;
@@ -902,6 +936,8 @@
     return ses || foto || pod ? 'indirme' : 'video';
   }
   const buyukHarf = (k) => k.charAt(0).toLocaleUpperCase('tr-TR') + k.slice(1);
+  // Şarkıda kbps görünsün diye "Müzik" sözcüğü düşer (dar pencerede kbps / boyut kesiliyordu)
+  const kaliteKisa = (k) => kaliteYaz(k).replace(/^Müzik · (?=\d+ kbps)/, '');
   const kaliteYaz = (k) => String(k || '').replace(/^M4A/, 'Müzik');  // kullanıcıya "M4A" değil "Müzik"
 
   function hiziYaz(b) {
@@ -968,16 +1004,20 @@
 
   // Uygulama açılınca ya da pencereye dönünce panoda yeni bir link varsa kutuya koy (aynı linki bir kez önerir)
   let sonOnerilen = '';
-  async function panoyaBak() {
+  const OTO_LINK = /^https?:\/\/music\.youtube\.com\/(watch|playlist|browse\/(VL|MPRE))/i;
+  async function panoyaBak(acilis = false) {
     if (!api || (ayar && !ayar.pano) || document.body.dataset.durum !== 'bos' || $('link').value.trim()) return;
     const link = await api.pano_linki();
     if (!link || link === sonOnerilen) return;
+    // Otomatik müzik açıkken kopyalananı Python zaten indiriyor: kutuya da koyarsak aynı şarkı iki kez iner.
+    // Açılışta koyulur, çünkü Hasbik açılmadan önce kopyalanan link kendiliğinden inmez.
+    if (!acilis && ayar && ayar.oto_muzik && OTO_LINK.test(link)) return;
     sonOnerilen = link;
     $('link').value = link;
     $('pano-ipucu').classList.add('acik');
     kisaSure('heyecan', 800);
   }
-  window.addEventListener('focus', panoyaBak);
+  window.addEventListener('focus', () => panoyaBak());
 
   let secimBilgi = null;
   let ayar = null;
@@ -1245,8 +1285,11 @@
   function satirCiz(is) {
     const d = $('is-' + is.no) || satirYap(is.no);
     d.dataset.durum = is.durum;
-    d.querySelector('.satir-ad').textContent = is.baslik;
-    d.querySelector('.satir-ad').title = is.baslik;
+    // Linkten doğrudan eklenen şarkının adı birkaç saniye sonra gelir; o ana kadar uzun link görünmesin
+    const adsiz = sesMi(is) && /^https?:/.test(is.baslik);
+    const baslik = !adsiz ? is.baslik : AKTIF.includes(is.durum) && is.durum !== 'sirada' ? 'Şarkıya bakıyorum…' : 'YouTube şarkısı';
+    d.querySelector('.satir-ad').textContent = baslik;
+    d.querySelector('.satir-ad').title = baslik;
     const img = d.querySelector('img');
     if (is.kapak && img.getAttribute('src') !== is.kapak) img.src = is.kapak;
     img.style.visibility = is.kapak ? 'visible' : 'hidden';
@@ -1274,7 +1317,7 @@
         sagYazi = kalanYaz(kalanTahmin(is));
         break;
       case 'bitti':
-        solYazi = 'Hazır ✓ · ' + kaliteYaz(is.kalite); sagYazi = boyutYaz(is.boyut); yuzde = 100;
+        solYazi = 'Hazır ✓ · ' + kaliteKisa(is.kalite); sagYazi = boyutYaz(is.boyut); yuzde = 100;
         btn.classList.add('yesil'); break;
       case 'hata':  solYazi = 'Olmadı: ' + (is.hata || 'bilinmeyen hata'); d.title = is.hata; yuzde = 100; btn.classList.add('mavi'); break;
       case 'iptal': solYazi = 'İptal edildi'; yuzde = 100; btn.classList.add('mavi'); break;
@@ -1284,6 +1327,7 @@
     btn.title = is.durum === 'bitti' ? GOSTER : (is.durum === 'hata' || is.durum === 'iptal') ? 'Tekrar dene' : 'İptal et';
     d.querySelector('.mini-dolgu').style.width = yuzde + '%';
     sol.textContent = solYazi;
+    sol.title = solYazi;
     sag.textContent = sagYazi;
   }
 
@@ -1321,10 +1365,11 @@
     else if (!kutlandi) {
       kutlandi = true;
       const uzakta = !document.hasFocus();
-      if (uzakta && turBitenNo.length) {  // sen başka programdayken bitti: Dock zıplasın, rozet çıksın
-        gorulmemis.push(...turBitenNo);
+      const gorulecek = turBitenNo.filter((no) => !otoNolar.has(no));  // otomatik müzik sessizce biter, ekranı da temizler
+      if (uzakta && gorulecek.length) {  // sen başka programdayken bitti: Dock zıplasın, rozet çıksın
+        gorulmemis.push(...gorulecek);
         api.dikkat_cek(gorulmemis.length);
-      }
+      } else if (uzakta && turHata && liste.some((i) => i.oto && i.durum === 'hata')) otoDikkat(turHata);
       if ((!ayar || ayar.bildirim) && uzakta && (turBiten.length || turHata)) {
         let mesaj = turBiten.length === 1 ? turBiten[0] : turBiten.length + ' ' + ad + ' indirildi';
         if (turHata) mesaj = (turBiten.length ? mesaj + ', ' : '') + turHata + ' tanesi inemedi';
@@ -1332,7 +1377,7 @@
       }
       const buTurIndi = turBiten.length > 0;  // sadece iptal/hata ile biten tur kutlanmaz (eski bitenler sayılmaz)
       turBiten = []; turBitenNo = []; turHata = 0;
-      if (buTurIndi && uzakta) bekleyenKutlama = true;  // konfetiyi kaçırma: dönünce kutla
+      if (buTurIndi && uzakta) bekleyenKutlama = gorulecek.length > 0;  // konfetiyi kaçırma: dönünce kutla
       else if (buTurIndi) {
         konfeti();
         document.body.classList.add('kutlama');
@@ -1369,10 +1414,81 @@
     const onceki = isler[is.no] && isler[is.no].durum;
     if (is.durum === 'bitti' && onceki !== 'bitti') { turBiten.push(is.baslik); turBitenNo.push(is.no); }
     if (is.durum === 'hata' && onceki !== 'hata') turHata++;
+    if (is.oto) otoNolar.add(is.no);
     isler[is.no] = is;
     satirCiz(is);
     ozetCiz();
   };
+
+  // ---------- otomatik müzik: YouTube Music linki kopyalanınca Python kendisi indirir, burası ekranı yönetir ----------
+  const otoNolar = new Set();
+  const otoListeler = [];  // sorulmayı bekleyen çalma listeleri
+  let otoRozet = false;
+  const sarkiEki = (n) => n + ' şarkı';
+  function otoCiz() { document.body.classList.toggle('oto', !!(ayar && ayar.oto_muzik)); }
+  function otoDikkat(adet) { otoRozet = true; api.dikkat_cek(adet); }
+  // Kullanıcı bir şey seçerken / yazarken ekranı elinden alma
+  const otoEkranBos = () => document.body.dataset.durum === 'indirmeler'
+    || (document.body.dataset.durum === 'bos' && (!$('link').value.trim() || $('pano-ipucu').classList.contains('acik')));  // kutuyu Hasbik doldurduysa kimse yazmıyor demektir
+  window.addEventListener('focus', () => { if (otoRozet) { otoRozet = false; api.rozeti_temizle(); } });
+  window.otoEklendi = (sonuc, link) => {
+    sonOnerilen = link;  // Hasbik'e dönünce aynı linki kutuya bir daha koyma
+    if ($('link').value.trim() === link) { $('link').value = ''; $('pano-ipucu').classList.remove('acik'); }
+    if (sonuc.zatenVar) { ipucuGoster(sonuc.zatenVar > 1 ? 'Bu şarkılar zaten inmiş 🙂 Geçmiş\'te duruyor.' : 'Bu şarkı zaten inmiş 🙂 Geçmiş\'te duruyor.'); return; }
+    if (sonuc.zatenIniyor) { ipucuGoster('Bu zaten iniyor 🙂'); return; }
+    sonuc.forEach((is) => { if (!isler[is.no]) isGuncelle(is); });
+    if (otoEkranBos()) durum('indirmeler');
+  };
+  // Python, biten otomatik şarkıyı birkaç saniye sonra listeden kaldırır
+  window.isKaldir = (no) => {
+    const satir = $('is-' + no);
+    if (satir) satir.style.height = satir.offsetHeight + 'px';
+    satir?.classList.add('gidiyor');
+    setTimeout(() => satir?.classList.add('kapaniyor'), 300);  // yeri de yumuşak kapansın, alttakiler zıplamasın
+    setTimeout(() => {
+      satir?.remove(); delete isler[no]; delete sayac[no];
+      ozetCiz();
+      if (Object.keys(isler).length) return;
+      if (document.body.dataset.durum === 'indirmeler') durum('bos');
+      if (ayardanOnce === 'indirmeler') ayardanOnce = 'bos';  // Ayarlar / Geçmiş'teki Geri boş listeye götürmesin
+      if (gecmistenOnce === 'indirmeler') gecmistenOnce = 'bos';
+    }, 520);
+  };
+  window.otoListe = (bilgi, link) => {
+    sonOnerilen = link;
+    if (bilgi.tur !== 'liste') { ipucuGoster('Bu çalma listesini açamadım: ' + (bilgi.detay || bilgi.hata || 'şarkı bulamadım')); return; }
+    if (bilgi.adet === 1) { otoListeIndir(bilgi); return; }  // tek şarkılık albüm: sormaya gerek yok
+    otoListeler.push(bilgi);
+    if (!document.hasFocus()) {
+      otoDikkat(otoListeler.length);
+      if (!ayar || ayar.bildirim) api.bildirim('Çalma listesi kopyaladın 🎧', `${bilgi.baslik}: ${sarkiEki(bilgi.adet)}. İndirmek için Hasbik'e dön.`);
+    }
+    if (otoListeler.length === 1) otoSor();
+  };
+  function otoSor() {
+    const b = otoListeler[0];
+    $('oto-perde').classList.toggle('acik', !!b);
+    if (!b) return;
+    $('oto-ad').textContent = $('oto-ad').title = b.baslik.replace(/^Album - /, '');  // YouTube albüm adlarının başına ekliyor
+    $('oto-soru').textContent = `Bu listede ${sarkiEki(b.adet)} var. Hepsini indireyim mi?`;
+    setTimeout(() => $('oto-evet').focus(), 50);
+  }
+  async function otoCevap(evet) {
+    const b = otoListeler.shift();
+    otoSor();
+    if (evet && b) otoListeIndir(b);
+  }
+  async function otoListeIndir(b) {
+    const ses = b.secenekler.find((x) => x.kalite === 'M4A');
+    otoEklendi(await api.ekle({ videolar: b.videolar, deger: ses.deger, kalite: 'M4A', liste: b.adet > 1 ? b.baslik : '', oto: true }), sonOnerilen);
+  }
+  $('oto-evet').onclick = () => otoCevap(true);
+  $('oto-hayir').onclick = () => otoCevap(false);
+  document.addEventListener('keydown', (e) => { 
+    if (e.key !== 'Escape' || !$('oto-perde').classList.contains('acik')) return;
+    e.stopImmediatePropagation();  // aynı Esc arkadaki ekranı (ayarlar, kalite, tur) da kapatmasın
+    otoCevap(false);
+  });
 
   // Python'dan güncelleme gelmese de kalan süre saniye saniye geri saysın
   setInterval(() => {
@@ -1429,7 +1545,8 @@
       const img = d.querySelector('img');
       if (g.kapak) img.src = g.kapak; else img.style.visibility = 'hidden';
       const [sol, sag] = d.querySelectorAll('.satir-alt span');
-      sol.textContent = g.var ? [kaliteYaz(g.kalite), boyutYaz(g.boyut)].filter(Boolean).join(' · ') : 'Dosya silinmiş · ' + kaliteYaz(g.kalite);
+      sol.textContent = g.var ? [kaliteKisa(g.kalite), boyutYaz(g.boyut)].filter(Boolean).join(' · ') : 'Dosya silinmiş · ' + kaliteKisa(g.kalite);
+      sol.title = sol.textContent;
       sag.textContent = tarihYaz(g.tarih);
       if (g.var) {
         d.onclick = () => api.gecmis_goster(g.dosya);
@@ -1502,34 +1619,68 @@
     $('ayar-klasor-sifirla').hidden = ayar.klasor === ayar.varsayilanKlasor;
     cipler('ayar-kalite', KALITE_CIPLERI, ayar.kalite, (k) => ayarKaydet({ kalite: k }));
     cipler('ayar-ayni', [1, 2, 3, 4, 5].map((n) => [n, String(n)]), ayar.ayni_anda, (n) => ayarKaydet({ ayni_anda: n }));
+    cipler('ayar-sarki-adi', [['sanatci', 'Sanatçı - Şarkı'], ['sade', 'Sadece şarkı adı']], ayar.sarki_adi, (a) => ayarKaydet({ sarki_adi: a }));
+    $('ayar-sarki-ornek').textContent = ayar.sarki_adi === 'sade'
+      ? 'Dosya adında sanatçı da sıra numarası da olmaz. İkisi de şarkının içinde durur, müzik programın gösterir.'
+      : 'Çalma listesinden inenlerin başına sıra numarası da gelir: "01 - Sanatçı - Şarkı".';
+    $('ayar-oto').checked = !!ayar.oto_muzik;
     $('ayar-bildirim').checked = !!ayar.bildirim;
     $('ayar-pano').checked = !!ayar.pano;
     cipler('ayar-oturum', [['', 'Kullanma'], ['chrome', 'Chrome'], ['safari', 'Safari']], ayar.oturum || '', oturumSec);
     oturumDurumCiz(ayar.oturumDurum);
   }
+  // Hesabı bağla: Mac klasörü koruyorsa doğru klasör açık bir pencere gelir, kullanıcı sadece "İzin ver"e basar
+  const IZIN_YAZILARI = {
+    izin: 'Hesabını bulabilmem için Mac senden bir klasöre izin istiyor.',
+    vazgecti: 'İzin verilmedi. İstersen yeniden dene.',
+    yanlis_klasor: 'Başka bir klasör seçildi. Açılan pencerede bir şey seçmeden "İzin ver"e bas.',
+    izin_olmadi: 'Mac bu klasörü açmadı. Sistem Ayarları › Dosyalar ve Klasörler\'den Hasbik\'e izin verebilirsin.',
+    sifre: 'Mac, Chrome için bilgisayar şifreni sormuştu. Yeniden dene, şifreni yaz ve "Her Zaman İzin Ver"e bas.',
+  };
+  // Chrome'da Mac bir de bilgisayar şifresini sorar (anahtar zinciri); Safari'de sormaz
+  const hesapBakiyor = (t) => 'Hesabına bakıyorum…' + (t === 'chrome' ? ' Mac şifreni sorarsa yaz, "Her Zaman İzin Ver"e bas.' : '');
+  async function hesapBagla(t, soran) {
+    let d = soran ? 'izin' : await api.oturum_sec(t);
+    if (d === 'izin') d = await api.izin_iste(t);
+    ayar = await api.ayarlar();
+    return d;
+  }
+  function izinDugmesi(dugme, d) {
+    dugme.hidden = !(d in IZIN_YAZILARI);
+    dugme.textContent = { izin_olmadi: 'Sistem Ayarları\'nı aç', sifre: 'Yeniden dene' }[d] || 'İzin ver';
+    dugme.dataset.durum = d;
+  }
   function oturumDurumCiz(d) {
     const sf = ayar.oturum === 'safari';
     const yazi = {
-      yukleniyor: 'Hesabına bakıyorum…',
+      yukleniyor: hesapBakiyor(ayar.oturum),
       tamam: sf ? "Safari'deki YouTube hesabın bulundu ✓" : "Chrome'daki YouTube hesabın bulundu ✓",
       giris_yok: (sf ? "Safari'de" : "Chrome'da") + " YouTube'a giriş yapılmamış. Önce orada giriş yapıp tekrar seç.",
-      izin: 'Mac, ' + (sf ? "Safari'nin" : "Chrome'un") + ' bilgilerine bakmama izin vermedi. Hasbik\'e "Tam Disk Erişimi" vermen gerekiyor.',
+      ...IZIN_YAZILARI,
       yok: (sf ? 'Safari' : 'Chrome') + " bu Mac'te bulunamadı ya da hiç açılmamış.",
     }[d] || '';
     $('oturum-durum').textContent = yazi;
-    $('oturum-durum').className = 'oturum-durum ' + (d === 'tamam' ? 'iyi' : ['izin', 'giris_yok', 'yok'].includes(d) ? 'uyari' : '');
-    $('disk-izni').hidden = d !== 'izin';
+    $('oturum-durum').className = 'oturum-durum ' + (d === 'tamam' ? 'iyi' : d && d !== 'yukleniyor' && d !== 'kapali' ? 'uyari' : '');
+    izinDugmesi($('disk-izni'), d);
   }
   async function oturumSec(t) {
     ayar.oturum = t;
     cipler('ayar-oturum', [['', 'Kullanma'], ['chrome', 'Chrome'], ['safari', 'Safari']], t, oturumSec);
     oturumDurumCiz(t ? 'yukleniyor' : '');
-    const d = await api.oturum_sec(t);
+    hesapSonucu(t ? await hesapBagla(t) : await api.oturum_sec(t));
+  }
+  async function hesapSonucu(d) {
     ayar = await api.ayarlar();
     ayarlarCiz();
+    oturumDurumCiz(d);
     if (d === 'tamam') ipucuGoster('Tamam! Müzikler artık hesabının en iyi kalitesinde inecek 🎧');
   }
-  $('disk-izni').onclick = () => api.disk_izni_ac();
+  $('disk-izni').onclick = async (e) => {
+    if (e.target.dataset.durum === 'izin_olmadi') { api.disk_izni_ac(); return; }
+    const sifre = e.target.dataset.durum === 'sifre';  // klasör izni zaten var, yalnız şifre yeniden sorulsun
+    oturumDurumCiz('yukleniyor');
+    hesapSonucu(await hesapBagla(ayar.oturum, !sifre));
+  };
   let kaydedildiZaman = null;
   async function ayarKaydet(degisen) {
     ayar = await api.ayar_kaydet(degisen);
@@ -1552,6 +1703,7 @@
     if (yol) ayarKaydet({ klasor: yol });
   };
   $('ayar-klasor-sifirla').onclick = () => ayarKaydet({ klasor: ayar.varsayilanKlasor });
+  $('ayar-oto').onchange = async (e) => { await ayarKaydet({ oto_muzik: e.target.checked }); otoCiz(); };
   $('ayar-bildirim').onchange = (e) => ayarKaydet({ bildirim: e.target.checked });
 
   // ---------- tarayıcıdan gönder: yer imi düğmesi (Chrome / Safari) ----------
@@ -1673,24 +1825,27 @@
       ek: () => {
         const k = document.createElement('div'); k.className = 'tanitim-ek';
         const durumYazi = document.createElement('p'); durumYazi.className = 'oturum-durum'; durumYazi.setAttribute('role', 'status');
-        const izinBtn = document.createElement('button'); izinBtn.className = 'kucuk-link'; izinBtn.hidden = true;
-        izinBtn.textContent = 'Sistem Ayarları\'nda izni aç'; izinBtn.onclick = () => api && api.disk_izni_ac();
+        const izinBtn = document.createElement('button'); izinBtn.className = 'btn mavi kucuk izin-btn'; izinBtn.hidden = true;
+        let secilen = '';
+        izinBtn.onclick = async () => { if (izinBtn.dataset.durum === 'izin_olmadi') api.disk_izni_ac(); else goster(await hesapBagla(secilen, izinBtn.dataset.durum !== 'sifre')); };
+        const goster = (d) => {
+          const sf = secilen === 'safari';
+          durumYazi.textContent = {
+            tamam: 'Buldum! Şarkılar artık hesabının en iyi kalitesinde inecek 🎧',
+            giris_yok: (sf ? "Safari'de" : "Chrome'da") + " YouTube'a giriş yapılmamış. Önce orada giriş yap.",
+            ...IZIN_YAZILARI,
+            yok: (sf ? 'Safari' : 'Chrome') + " bu Mac'te bulunamadı.",
+          }[d] || '';
+          durumYazi.className = 'oturum-durum ' + (d === 'tamam' ? 'iyi' : 'uyari');
+          izinDugmesi(izinBtn, d);
+        };
         [['safari', 'Safari'], ['chrome', 'Chrome']].forEach(([t, ad]) => {
           const b = document.createElement('button'); b.className = 'btn mavi'; b.textContent = ad;
           b.onclick = async () => {
             if (!api) return;
-            durumYazi.className = 'oturum-durum'; durumYazi.textContent = 'Hesabına bakıyorum…';
-            const d = await api.oturum_sec(t);
-            ayar = await api.ayarlar();
-            const sf = t === 'safari';
-            durumYazi.textContent = {
-              tamam: 'Buldum! Şarkılar artık hesabının en iyi kalitesinde inecek 🎧',
-              giris_yok: (sf ? "Safari'de" : "Chrome'da") + " YouTube'a giriş yapılmamış. Önce orada giriş yap.",
-              izin: 'Mac izin istiyor: aşağıdan "Tam Disk Erişimi"ni aç, sonra Hasbik\'i yeniden başlat.',
-              yok: (sf ? 'Safari' : 'Chrome') + " bu Mac'te bulunamadı.",
-            }[d] || '';
-            durumYazi.className = 'oturum-durum ' + (d === 'tamam' ? 'iyi' : 'uyari');
-            izinBtn.hidden = d !== 'izin';
+            durumYazi.className = 'oturum-durum'; durumYazi.textContent = hesapBakiyor(t);
+            secilen = t;
+            goster(await hesapBagla(t));
           };
           k.appendChild(b);
         });
@@ -1708,6 +1863,7 @@
         [['scissors', '<b>Kırp:</b> kalite ekranındaki "Kırp" ile videonun sadece bir kısmını indir.'],
          ['pause', '<b>Duraklat:</b> inen videoyu durdurup sonra kaldığı yerden sürdür.'],
          ['history', '<b>Geçmiş:</b> sol üstte; indirdiğin her şey orada.'],
+         ['headphones', '<b>Otomatik müzik:</b> Ayarlar\'dan aç, YouTube Music\'te link kopyaladıkça insin.'],
          ['settings', '<b>Ayarlar:</b> sol altta; klasör, akıllı mod ve daha fazlası.']].forEach(([i, m]) => {
           const li = document.createElement('li'); li.innerHTML = ikon(i, 16) + '<span>' + m + '</span>'; ul.appendChild(li); });
         return [ul]; } },
@@ -1746,7 +1902,7 @@
     $('tanitim').classList.remove('acik');
     if (api && !ayar.tanitim) ayar = await api.ayar_kaydet({ tanitim: true });
     kisaSure('ziplat', 700);
-    panoyaBak();
+    panoyaBak(true);
     $('link').focus();
   }
   $('tanitim-ileri').onclick = () => { if (tanitimAdim < TANITIM.length - 1) { tanitimAdim++; tanitimCiz(); } else tanitimKapat(); };

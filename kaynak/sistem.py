@@ -85,6 +85,25 @@ def pano_oku():
     return ""
 
 
+def pano_sayaci():
+    """Her kopyalamada değişen sayı. Panonun içini okumaz: "yeni bir şey kopyalandı mı?" sorusunun ucuz cevabı."""
+    if MAC:
+        import AppKit
+        return AppKit.NSPasteboard.generalPasteboard().changeCount()
+    if WINDOWS:
+        return _u32.GetClipboardSequenceNumber()
+    return None
+
+
+def pano_gizli_mi():
+    """Parola programları kopyaladıklarını "gizli" diye işaretler: onlara hiç bakılmaz."""
+    if not MAC:
+        return False
+    import AppKit
+    turler = AppKit.NSPasteboard.generalPasteboard().types() or []
+    return any(t in turler for t in ("org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"))
+
+
 def pano_yaz(metin):
     try:
         if MAC:

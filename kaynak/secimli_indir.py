@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 import imageio_ffmpeg
@@ -27,8 +28,15 @@ OUT = os.path.join(sistem.indirilenler(), "Hasbik")
 _OTURUM = None
 
 
+# Oturumun durduğu, izin istenen en dar klasör. Safari'de yalnız çerezler; Chrome profillerin hepsini tarar.
+TARAYICI_KLASORU = {"safari": "~/Library/Containers/com.apple.Safari/Data/Library/Cookies",
+                    "chrome": "~/Library/Application Support/Google/Chrome"}
+
+
 def oturumu_yukle(tarayici):
-    """tarayici: "chrome" | "safari" | None. Döner: "tamam" | "giris_yok" | "izin" | "yok" (tarayıcı/kayıt yok) | "kapali"."""
+    """tarayici: "chrome" | "safari" | None. Döner: "tamam" | "giris_yok" | "izin" | "sifre" | "yok" (tarayıcı/kayıt yok) | "kapali".
+    sifre: Chrome çerezlerini Mac'in anahtar zincirindeki bir anahtarla kilitler; Mac o sırada bilgisayar şifresini
+    sorar, kullanıcı reddederse hiçbir çerez açılamaz (Safari'de böyle bir adım yok)."""
     global _OTURUM
     if not tarayici:
         _OTURUM = None
@@ -38,7 +46,7 @@ def oturumu_yukle(tarayici):
         kavanoz = extract_cookies_from_browser(tarayici)
     except PermissionError:
         _OTURUM = None
-        return "izin"   # Safari: Tam Disk Erişimi gerekiyor
+        return "izin"   # Mac bu klasörü koruyor: kullanıcı izin vermeli (Api.izin_iste)
     except Exception as e:
         print("[oturum]", tarayici, type(e).__name__, e, flush=True)
         _OTURUM = None
@@ -51,13 +59,14 @@ def oturumu_yukle(tarayici):
             yeni.set_cookie(c)
     girildi = any(c.name in ("SAPISID", "__Secure-3PAPISID", "LOGIN_INFO") and "youtube" in c.domain for c in yeni)
     _OTURUM = yeni if girildi else None
+    if tarayici == "chrome" and sistem.MAC and not len(kavanoz):
+        return "sifre"
     return "tamam" if girildi else "giris_yok"
 
 
 def _klasor_kapali(tarayici):
-    """Tarayıcının veri klasörü var ama macOS içine bakmamıza izin vermiyor mu? (Tam Disk Erişimi gerekir)"""
-    klasor = os.path.expanduser({"chrome": "~/Library/Application Support/Google/Chrome",
-                                 "safari": "~/Library/Containers/com.apple.Safari/Data/Library/Cookies"}.get(tarayici, ""))
+    """Tarayıcının veri klasörü var ama macOS içine bakmamıza izin vermiyor mu?"""
+    klasor = os.path.expanduser(TARAYICI_KLASORU.get(tarayici, ""))
     try:
         os.listdir(klasor)
         return False
@@ -319,15 +328,17 @@ def donusum_gerekir_mi(vcodec):
     return bool(v) and v != "none" and not v.startswith(("avc", "h264", "hev", "hvc", "h265"))
 
 
-def yarim_dosyalari_sil(klasor, video_id):
-    """İptal edilen indirmenin yarım parçalarını siler (tamamlanmış dosyalara dokunmaz)."""
+def yarim_dosyalari_sil(klasor, video_id, kapak=False):
+    """İptal edilen indirmenin yarım parçalarını siler (tamamlanmış dosyalara dokunmaz).
+    kapak: müzikte şarkıya gömülmek için inen kapak resmi de silinir."""
     if not video_id or not os.path.isdir(klasor):
         return
     for ad in os.listdir(klasor):
         if f"[{video_id}]" not in ad:
             continue
         if (ad.endswith((".part", ".ytdl")) or ".part-Frag" in ad or ".temp." in ad
-                or ".donusum." in ad or ".kirp.part" in ad or re.search(r"\.f[\w-]+\.\w{2,4}(\.part)?$", ad)):
+                or ".donusum." in ad or ".kirp.part" in ad or re.search(r"\.f[\w-]+\.\w{2,4}(\.part)?$", ad)
+                or (kapak and ad.endswith(tuple(f"[{video_id}].{u}" for u in ("jpg", "jpeg", "webp", "png"))))):
             try:
                 os.remove(os.path.join(klasor, ad))
             except OSError:
@@ -1165,23 +1176,89 @@ def dosya_kalitesi(yol):
     return f"{sinif}p" + ("60" if fps and float(fps.group(1)) > 35 else "")
 
 
+_SES_BASAMAKLARI = (48, 64, 96, 128, 160, 192, 256, 320)
+
+
+def ses_kbps(yol):
+    """M4A'nın gerçek bit hızı (kbps), dosyanın kendisinden okunur (1 ms). YouTube'un sesi tam 128/256 değil
+    129,5 ya da 255 gibi gelir: bilinen basamağa çok yakınsa o yazılır, değilse ölçülen sayı. Okunamazsa None."""
+    try:
+        from mutagen.mp4 import MP4
+        hiz = MP4(yol).info.bitrate / 1000
+    except Exception:
+        return None
+    if hiz < 8:
+        return None
+    yakin = min(_SES_BASAMAKLARI, key=lambda b: abs(b - hiz))
+    return yakin if abs(yakin - hiz) <= yakin * 0.05 else round(hiz)
+
+
+def _kaliteli_yorum(yol):
+    """Şarkının yorum etiketi: "256 kbps · <YouTube linki>". Finder'ın "Bilgi Ver"i bit hızını göstermez ama yorumu
+    gösterir; kalite dosya adına yazılmadan orada görünsün diye. Ölçülemezse None (yorum olduğu gibi kalır)."""
+    kbps = ses_kbps(yol)
+    if not kbps:
+        return None
+    from mutagen.mp4 import MP4
+    eski = ((MP4(yol).tags or {}).get("\xa9cmt") or [""])[0]
+    eski = re.sub(r"^\d+ kbps(?: · )?", "", eski)
+    return f"{kbps} kbps" + (f" · {eski}" if eski else "")
+
+
 # ---------- müzik dosyalarına düzgün ad ve etiket ----------
 
 _KLIP_EKLERI = re.compile(
-    r"\s*[\(\[](?:official\s*(?:music\s*)?(?:video|audio|visuali[sz]er|lyric\s*video)|lyric\s*video|lyrics?|"
+    r"\s*[\(\[](?:official\s*(?:(?:music|hd|4k|animated)\s*)?(?:video|audio|visuali[sz]er|lyric\s*video)|lyric\s*video|lyrics?|"
     r"visuali[sz]er|audio|video\s*clip|videoclip|klip|resmi\s*klip|m/?v|hd|hq|4k(?:\s*remaster(?:ed)?)?)[^\)\]]*[\)\]]",
     re.IGNORECASE)
 
 
+# Parantezsiz yazılmış klip ekleri: "Şarkı Official Video", "Şarkı | Resmi Klip", "Şarkı M/V"
+_KLIP_KUYRUGU = re.compile(
+    r"(?:\s*[|｜]\s*|\s+[-–—]\s+|\s+)(?:official\s+(?:music\s+|lyrics?\s+|video\s+)?(?:video|audio|visuali[sz]er|klip|clip|m/?v)|"
+    r"(?:music|lyrics?)\s+video|(?:special|live)\s+clip|(?:resm[iî]|orijinal)\s+(?:video\s*)?(?:klip|video)|video\s*klip|m/?v)\s*$",
+    re.IGNORECASE)
+_KLIP_SOZU = re.compile(r"\b(?:m/?v|video|clip|klip|audio|visuali[sz]er|teaser|performance|practice|lyrics?)\b", re.IGNORECASE)
+_TIRNAK_SONRASI = re.compile(r"[\s(\[|,]*(?:official|special|live|music|from|feat|ft|with|dance|resm[iî]|orijinal|" +
+                             _KLIP_SOZU.pattern[len(r"\b(?:"):], re.IGNORECASE)
+_TIRNAKLI = re.compile(r"(?:^|(?<=[\s)\]]))(?:'(.+)'|‘(.+)’|\"(.+)\"|“(.+)”|「(.+)」)(?=$|[\s(\[|,])")
+
+
+def _tirnakli_sarki(metin):
+    """(önündeki yazı, şarkı): "YUQI 'Stay' SPECIAL CLIP" → ("YUQI", "Stay"). K-pop kliplerinde şarkı adı tırnak içinde
+    yazılır. Tırnak şarkı adının parçası da olabilir (Rock 'n' Roll), o yüzden ardından klip sözü gelmiyorsa None."""
+    b = _TIRNAKLI.search(metin)
+    if not b:
+        return None
+    on, sarki, son = metin[:b.start()].strip(), next(g for g in b.groups() if g), metin[b.end():]
+    ikinci = re.search(r"['’\"”」][\s,].*?[\s,]['‘\"“「]", sarki)  # 'Şarkı' from 'Film' → ilki şarkı
+    if ikinci:
+        son, sarki = sarki[ikinci.start() + 1:] + son, sarki[:ikinci.start()]
+    sarki = sarki.strip()
+    if sarki.lower() in ("", "n") or on.count("(") > on.count(")"):
+        return None
+    if on or son.strip():  # başlık yalnız "Şarkı" değilse ardından klip sözü gelmeli; But A "G" Thang (Video) gibisi de elensin
+        if not _KLIP_SOZU.search(son) or (on and not _TIRNAK_SONRASI.match(son)):
+            return None
+    return on, sarki
+
+
 def muzik_bilgisi(info):
     """(sanatçı, şarkı, albüm). YouTube Music şarkı kayıtlarında artist/track/album gelir; resmî kliplerde gelmez,
-    o zaman başlıktan çıkarılır ("Sanatçı - Şarkı (Official Video)" → sanatçı, şarkı) ve klip ekleri atılır."""
+    o zaman başlıktan çıkarılır ("Sanatçı - Şarkı (Official Video)", "Sanatçı 'Şarkı' M/V" → sanatçı, şarkı) ve klip
+    ekleri atılır."""
     sanatci = info.get("artist") or ", ".join((info.get("artists") or [])[:3])
     sarki = info.get("track")
     if not (sanatci and sarki):
-        baslik = _KLIP_EKLERI.sub("", info.get("title") or "").strip()
+        ham = (info.get("title") or "").strip()
+        baslik = _KLIP_EKLERI.sub("", ham).strip()
+        baslik = _KLIP_KUYRUGU.sub("", baslik).strip() or baslik
         parca = re.split(r"\s+[-–—]\s+", baslik, maxsplit=1)
-        if len(parca) == 2:
+        ham_parca = re.split(r"\s+[-–—]\s+", ham, maxsplit=1)
+        tirnakli = _tirnakli_sarki(ham_parca[-1])
+        if tirnakli and (len(ham_parca) == 2 or tirnakli[0]):
+            sanatci, sarki = sanatci or (ham_parca[0] if len(ham_parca) == 2 else tirnakli[0]), tirnakli[1]
+        elif len(parca) == 2:
             sanatci, sarki = sanatci or parca[0], parca[1]
         else:
             kanal = re.sub(r"\s*-\s*Topic$|\s*(?:Official|VEVO|Music)$", "", info.get("uploader") or info.get("channel") or "",
@@ -1191,11 +1268,22 @@ def muzik_bilgisi(info):
     return (sanatci or "").strip(), sarki, (info.get("album") or "").strip()
 
 
-def muzik_adi_ver(yol, info, on_ek=""):
+_ad_kilidi = threading.Lock()  # aynı anda biten iki "Intro" aynı adı kapıp birbirinin üstüne yazmasın
+
+
+def muzik_adi_ver(yol, info, on_ek="", sade=False, sira=None):
     """İnen M4A'yı "Sanatçı - Şarkı.m4a" yapar ve etiketlerini (başlık, sanatçı, albüm) düzeltir; kapak korunur.
+    sade: dosya adı yalnız "Şarkı.m4a" (sanatçı ve liste numarası adda yazmaz, etiketlerde durur).
+    sira: (kaçıncı, toplam) çalma listesi sırası; parça numarası olarak dosyanın içine yazılır.
     Aynı adda dosya varsa " (2)" ekler. Yeni yolu döndürür; bir şey ters giderse eski yolu."""
+    with _ad_kilidi:
+        return _muzik_adi_ver(yol, info, on_ek, sade, sira)
+
+
+def _muzik_adi_ver(yol, info, on_ek, sade, sira):
     sanatci, sarki, album = muzik_bilgisi(info)
-    ad = f"{sanatci} - {sarki}" if sanatci else sarki
+    ad = f"{sanatci} - {sarki}" if sanatci and not sade else sarki
+    on_ek = "" if sade else on_ek
     ad = re.sub(r'[/\\:*?"<>|]', "-", ad).strip(" .")[:150] or "şarkı"
     klasor, uzanti = os.path.dirname(yol), os.path.splitext(yol)[1]
     kirp = re.search(r" \[\d+\.\d\d(?:\.\d\d)?-\d+\.\d\d(?:\.\d\d)?\]$", os.path.splitext(yol)[0])  # kırpma aralığı kalsın
@@ -1210,6 +1298,11 @@ def muzik_adi_ver(yol, info, on_ek=""):
              "-metadata", f"title={sarki}", "-metadata", f"artist={sanatci}"]
     if album:
         komut += ["-metadata", f"album={album}"]
+    if sira:
+        komut += ["-metadata", f"track={sira[0]}/{sira[1]}"]
+    yorum = _kaliteli_yorum(yol)
+    if yorum:
+        komut += ["-metadata", f"comment={yorum}"]
     r = subprocess.run(komut + [gecici])
     if r.returncode != 0 or not os.path.exists(gecici):
         if os.path.exists(gecici):

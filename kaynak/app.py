@@ -1,4 +1,5 @@
 """Hasbik: şirin arayüzlü video/müzik indirme uygulaması (pywebview). Eski adı "Video İndirici"."""
+import contextlib
 import itertools
 import json
 import os
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from datetime import datetime
 
 import sistem  # en başta: Windows'ta alt süreçlerin konsol penceresi açmasını engeller
@@ -32,10 +34,13 @@ VARSAYILAN_AYARLAR = {
     "bildirim": True,       # arka plandayken bitince Mac bildirimi
     "pano": True,           # açılışta panodaki linki kutuya koy
     "mod": "video",         # girişteki anahtar: "video" (kalite sorulur) | "muzik" (sormadan M4A)
+    "sarki_adi": "sanatci",  # müzik dosyasının adı: "sanatci" (Sanatçı - Şarkı, listede başında sıra) | "sade" (Şarkı)
+    "oto_muzik": False,     # YouTube Music'te şarkı linki kopyalanınca kendiliğinden indir, biteni ekrandan kaldır
     "tanitim": False,       # ilk açılış turu görüldü mü
     "oturum": "",           # YouTube hesabı hangi tarayıcıdan: "" (kapalı) | "chrome" | "safari" (Premium → 256 kbps ses)
 }
 GECMIS_SINIRI = 300
+OTO_KALDIR_SN = 5  # otomatik müzikte biten şarkı bu kadar saniye sonra ekrandan kalkar (Geçmiş'te durur)
 AKTIF = ("sirada", "basliyor", "indiriliyor", "birlestir", "donusum")
 # "duraklatildi": aktif sayılmaz (sıra yerini bırakır) ama yarım parçaları korunur
 
@@ -108,6 +113,41 @@ def linkleri_bul(metin):
         if l not in linkler:
             linkler.append(l)
     return linkler
+
+
+def oto_muzik_linki(metin):
+    """Kopyalanan şey yalnızca YouTube Music linkiyse ("sarki", [video kimlikleri]) ya da ("liste", link); değilse None.
+    İçinde başka yazı ya da başka site varsa (sohbet mesajı, normal YouTube videosu) dokunulmaz."""
+    parcalar = (metin or "").split()
+    if not parcalar or len(parcalar) > 50:
+        return None
+    sarkilar = []
+    for p in parcalar:
+        if not re.match(r"(?:https?://)?music\.youtube\.com/", p, re.I):
+            return None
+        u = urllib.parse.urlparse(p if "://" in p else "https://" + p)
+        sorgu = urllib.parse.parse_qs(u.query)
+        kimlik = (sorgu.get("v") or [""])[0]
+        if u.path == "/watch" and re.fullmatch(r"[\w-]{11}", kimlik):
+            sarkilar.append(kimlik)
+        elif len(parcalar) == 1 and ((u.path == "/playlist" and sorgu.get("list"))
+                                     or re.match(r"/browse/(?:VL|MPRE)", u.path)):
+            return "liste", u.geturl()
+        else:  # ana sayfa, arama, sanatçı sayfası…: inecek belli bir şey yok
+            return None
+    return "sarki", list(dict.fromkeys(sarkilar))
+
+
+def muzik_kalitesi(kalite, yol):
+    """Kalite yazısına dosyadan ölçülen hızı ekler: "M4A · ✂ 0:10–0:40" → "M4A · 256 kbps · ✂ 0:10–0:40".
+    Yalnız Hasbik'in içinde görünür, dosya adına yazılmaz."""
+    if "kbps" in kalite:
+        return kalite
+    kbps = s.ses_kbps(yol)
+    if not kbps:
+        return kalite
+    ilk, *gerisi = kalite.split(" · ")
+    return " · ".join([ilk, f"{kbps} kbps", *gerisi])
 
 
 def dosya_adi_temizle(ad):
@@ -285,14 +325,25 @@ def paylasim_temsilcisi(pencere, yol, ipucu=None):
     return t
 
 
+def _havuz():
+    """Mac: arka plan thread'inde sürekli çağrılan sistem nesneleri bellekte birikmesin."""
+    if MAC:
+        import objc
+        return objc.autorelease_pool()
+    return contextlib.nullcontext()
+
+
 class Is:
     """Sıradaki / inen tek bir video."""
 
-    def __init__(self, no, url, secim, kalite, baslik="", kapak="", klasor=None, on_ek="", aralik=None):
+    def __init__(self, no, url, secim, kalite, baslik="", kapak="", klasor=None, on_ek="", aralik=None,
+                 sira=None, oto=False):
         self.no, self.url, self.secim, self.kalite = no, url, secim, kalite
         self.baslik, self.kapak, self.kanal = baslik, kapak, ""
         self.klasor, self.on_ek = klasor, on_ek
         self.aralik = tuple(aralik) if aralik else None  # (başlangıç_sn, bitiş_sn): kırpma
+        self.sira = sira  # çalma listesinde (kaçıncı, toplam)
+        self.oto = oto  # otomatik müzik: bitince ekrandan kendiliğinden kalkar
         self.durdur = False  # duraklat istendi
         self.durum = "sirada"
         self.yuzde = 0.0
@@ -312,7 +363,7 @@ class Is:
             "durum": self.durum, "yuzde": round(self.yuzde, 1), "hiz": round(self.hiz),
             "kalan": round(self.kalan, 1) if self.kalan is not None else None,
             "hata": self.hata, "boyut": self.boyut, "donusumOlacak": self.donusum_olacak,
-            "kirpik": bool(self.aralik),
+            "kirpik": bool(self.aralik), "oto": self.oto,
             "t": time.monotonic(),  # arayüz eski bir haberi yenisinin üstüne yazmasın
         }
 
@@ -328,13 +379,14 @@ class Api:
         self._js_kilit = threading.Lock()
         self._gecmis_kilit = threading.Lock()
         self._kapat_onay = False
+        self._etkinlik = None  # otomatik müzik açıkken Mac'in Hasbik'i uyutmaması için
         self._oturum_durum = "kapali"
         if self.ayar.get("oturum"):
             self._oturum_durum = "yukleniyor"
             threading.Thread(target=self._oturumu_yukle, daemon=True).start()
 
     def _oturumu_yukle(self):
-        """Seçili tarayıcıdan YouTube oturumunu okur (bellekte). Durum: tamam | giris_yok | izin | yok | kapali."""
+        """Seçili tarayıcıdan YouTube oturumunu okur (bellekte). Durum: tamam | giris_yok | izin | sifre | yok | kapali."""
         self._oturum_durum = s.oturumu_yukle(self.ayar.get("oturum") or None)
         print("[oturum]", self.ayar.get("oturum") or "-", "→", self._oturum_durum, flush=True)
         return self._oturum_durum
@@ -344,10 +396,53 @@ class Api:
         self.ayar_kaydet({"oturum": tarayici})
         return self._oturumu_yukle()
 
+    def izin_iste(self, tarayici):
+        """Tarayıcının klasörünü Mac'in kendi klasör penceresinde, doğru yer açık halde gösterir; kullanıcı "İzin ver"e
+        basınca Mac yalnız o klasörü Hasbik'e açar (Tam Disk Erişimi gerekmez). Sonra oturumu yeniden okur.
+        Döner: oturum durumu | "vazgecti" | "yanlis_klasor" | "izin_olmadi"."""
+        klasor = os.path.expanduser(s.TARAYICI_KLASORU.get(tarayici, ""))
+        if not MAC or not klasor:
+            return "izin_olmadi"
+        secilen, bitti = [], threading.Event()
+
+        def goster():
+            try:
+                import AppKit
+                from Foundation import NSURL
+                panel = AppKit.NSOpenPanel.openPanel()
+                panel.setCanChooseDirectories_(True)
+                panel.setCanChooseFiles_(False)
+                panel.setAllowsMultipleSelection_(False)
+                panel.setDirectoryURL_(NSURL.fileURLWithPath_(klasor))
+                panel.setMessage_('Doğru klasör açık, bir şey seçmeden "İzin ver"e bas. '
+                                  "Hasbik yalnız bu klasöre bakar, YouTube hesabını bulmak için.")
+                panel.setPrompt_("İzin ver")
+                self._izin_paneli = panel  # pencere açıkken silinmesin
+
+                def kapandi(cevap):
+                    if cevap == AppKit.NSModalResponseOK and panel.URL():
+                        secilen.append(str(panel.URL().path()))
+                    self._izin_paneli = None
+                    bitti.set()
+                panel.beginSheetModalForWindow_completionHandler_(self.pencere.native, kapandi)
+            except Exception as e:
+                print("[izin] pencere açılamadı:", type(e).__name__, e, flush=True)
+                bitti.set()
+        from PyObjCTools import AppHelper
+        AppHelper.callAfter(goster)
+        bitti.wait()
+        if not secilen:
+            return "vazgecti"
+        if os.path.realpath(secilen[0]) != os.path.realpath(klasor):
+            return "yanlis_klasor"
+        durum = self._oturumu_yukle()
+        print("[izin]", tarayici, "klasör seçildi →", durum, flush=True)
+        return "izin_olmadi" if durum == "izin" else durum
+
     def disk_izni_ac(self):
-        """Safari/Chrome oturumu okunamazsa: Sistem Ayarları › Tam Disk Erişimi."""
+        """Klasör penceresi yetmezse: Sistem Ayarları › Gizlilik ve Güvenlik › Dosyalar ve Klasörler."""
         if MAC:
-            sistem.ac("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
+            sistem.ac("x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")
 
     def _js(self, kod):
         if self.pencere and not self._kapat_onay:  # kapanırken pencere yok; evaluate_js sonsuza dek bekler
@@ -370,7 +465,7 @@ class Api:
     def _duraklatilanlari_temizle(self):
         for is_ in list(self._isler.values()):
             if is_.durum == "duraklatildi":
-                s.yarim_dosyalari_sil(is_.klasor or s.OUT, is_.video_id)
+                s.yarim_dosyalari_sil(is_.klasor or s.OUT, is_.video_id, kapak=is_.secim == s.SES_SECENEGI)
 
     def kapaniyor(self):
         """Pencere kapatılırken (kırmızı düğme ya da Cmd+Q). Video iniyorsa kapanmayı durdurup sorar."""
@@ -392,7 +487,7 @@ class Api:
         while time.monotonic() < bitis and any(i.durum in AKTIF and i.durum != "sirada" for i in isler):
             time.sleep(0.2)
         for is_ in isler:
-            s.yarim_dosyalari_sil(is_.klasor or s.OUT, is_.video_id)
+            s.yarim_dosyalari_sil(is_.klasor or s.OUT, is_.video_id, kapak=is_.secim == s.SES_SECENEGI)
         self._duraklatilanlari_temizle()
         self.pencere.destroy()
         # Takılı kalmış indirme thread'leri programı açık tutmasın
@@ -656,7 +751,7 @@ class Api:
 
     def ekle(self, istek):
         """istek: {videolar: [{url, baslik, kapak}], deger, kalite, liste: <çalma listesi adı ya da "">,
-        aralik: [başlangıç_sn, bitiş_sn] (isteğe bağlı kırpma)}"""
+        aralik: [başlangıç_sn, bitiş_sn] (isteğe bağlı kırpma), oto: otomatik müzikten mi geldi}"""
         videolar = istek.get("videolar") or []
         if not self._aktif_isler():  # yeni bir indirme turu: önceki turun bitenleri bildirime karışmasın
             self._son_bitenler = []
@@ -682,7 +777,8 @@ class Api:
         for i, v in enumerate(videolar, 1):
             is_ = Is(next(self._sayac), v["url"], v.get("deger") or istek["deger"], v.get("kalite") or istek.get("kalite", ""),
                      v.get("baslik", ""), v.get("kapak", ""), klasor,
-                     f"{sira(i, v):0{hane}d} - " if klasor else "", istek.get("aralik"))
+                     f"{sira(i, v):0{hane}d} - " if klasor else "", istek.get("aralik"),
+                     sira=(i, len(videolar)) if klasor else None, oto=bool(istek.get("oto")))
             self._isler[is_.no] = is_
             yeni.append(is_.ozet())
             threading.Thread(target=self._calistir, args=(is_,), daemon=True).start()
@@ -694,7 +790,7 @@ class Api:
             return
         if is_.durum == "duraklatildi":  # zaten durmuş: yarım parçaları silip iptal say
             is_.durum = "iptal"
-            s.yarim_dosyalari_sil(is_.klasor or s.OUT, is_.video_id)
+            s.yarim_dosyalari_sil(is_.klasor or s.OUT, is_.video_id, kapak=is_.secim == s.SES_SECENEGI)
             self._bildir(is_, zorla=True)
         elif is_.durum in AKTIF:
             is_.iptal = True
@@ -727,7 +823,7 @@ class Api:
         if not is_ or is_.durum in AKTIF:
             return None
         yeni = Is(next(self._sayac), is_.url, is_.secim, is_.kalite, is_.baslik, is_.kapak, is_.klasor, is_.on_ek,
-                  is_.aralik)
+                  is_.aralik, sira=is_.sira, oto=is_.oto)
         self._isler[yeni.no] = yeni
         del self._isler[no]
         threading.Thread(target=self._calistir, args=(yeni,), daemon=True).start()
@@ -824,13 +920,13 @@ class Api:
             return
         except s.IptalEdildi:
             is_.durum = "iptal"
-            s.yarim_dosyalari_sil(is_.klasor or s.OUT, is_.video_id)
+            s.yarim_dosyalari_sil(is_.klasor or s.OUT, is_.video_id, kapak=is_.secim == s.SES_SECENEGI)
             self._bildir(is_, zorla=True)
             return
         except Exception as e:
             if is_.iptal:
                 is_.durum = "iptal"
-                s.yarim_dosyalari_sil(is_.klasor or s.OUT, is_.video_id)
+                s.yarim_dosyalari_sil(is_.klasor or s.OUT, is_.video_id, kapak=is_.secim == s.SES_SECENEGI)
             else:
                 is_.durum, is_.hata = "hata", hata_ozeti(e)
             self._bildir(is_, zorla=True)
@@ -841,19 +937,96 @@ class Api:
             return
         is_.dosya = dosyalar[-1]
         if is_.secim == s.SES_SECENEGI and getattr(is_, "bilgi", None):
-            # Müzik: "Sanatçı - Şarkı.m4a" ve düzgün etiketler (YouTube Music'te albüm de)
-            is_.dosya = s.muzik_adi_ver(is_.dosya, is_.bilgi, is_.on_ek)
+            # Müzik: "Sanatçı - Şarkı.m4a" ya da ayara göre "Şarkı.m4a"; düzgün etiketler (YouTube Music'te albüm de)
+            is_.dosya = s.muzik_adi_ver(is_.dosya, is_.bilgi, is_.on_ek, sade=self.ayar["sarki_adi"] == "sade",
+                                        sira=is_.sira)
             sanatci, sarki, _ = s.muzik_bilgisi(is_.bilgi)
             is_.baslik = f"{sanatci} - {sarki}" if sanatci else sarki
         elif is_.secim != s.SES_SECENEGI:
             gercek = s.dosya_kalitesi(is_.dosya)  # "en fazla 1080p" yerine inenin kendisi: "1080p", "720p60"
             if gercek:
                 is_.kalite = gercek + (is_.kalite[is_.kalite.index(" · "):] if " · " in is_.kalite else "")
+        if is_.secim == s.SES_SECENEGI:
+            is_.kalite = muzik_kalitesi(is_.kalite, is_.dosya)
         is_.boyut = os.path.getsize(is_.dosya) if os.path.exists(is_.dosya) else 0
         is_.durum, is_.yuzde, is_.kalan = "bitti", 100, None
         self._gecmise_ekle(is_)
         self._son_bitenler = getattr(self, "_son_bitenler", []) + [is_.dosya]  # bildirime tıklayınca açılacak
         self._bildir(is_, zorla=True)
+        if is_.oto:
+            zamanlayici = threading.Timer(OTO_KALDIR_SN, self._oto_kaldir, (is_.no,))
+            zamanlayici.daemon = True
+            zamanlayici.start()
+
+    # ---------- otomatik müzik: link kopyala, gerisi kendiliğinden ----------
+
+    def _oto_kaldir(self, no):
+        if self._isler.pop(no, None):
+            self._js(f"isKaldir({no})")
+
+    def oto_izle(self):
+        """Otomatik müzik açıkken panoyu izler. Pano yalnız yeni bir şey kopyalanınca okunur; YouTube Music linki
+        değilse hiçbir şey yapılmaz. Ayar açılmadan önce kopyalanmış olan link inmez."""
+        if not (MAC or WINDOWS):
+            return
+        son = None
+        while not self._kapat_onay:
+            time.sleep(0.6)
+            acik = bool(self.ayar.get("oto_muzik"))
+            self._uyanik_tut(acik)
+            if not acik:
+                son = None
+                continue
+            try:
+                with _havuz():
+                    sayac = sistem.pano_sayaci()
+                    if son is None or sayac == son:
+                        son = sayac
+                        continue
+                    son = sayac
+                    if sistem.pano_gizli_mi():
+                        continue
+                    for _ in range(4):  # başka program panoyu o an kilitlemiş olabilir (Windows): link kaybolmasın
+                        metin = sistem.pano_oku().strip()
+                        if metin:
+                            break
+                        time.sleep(0.15)
+                bulunan = oto_muzik_linki(metin)
+                if bulunan and bulunan[0] == "sarki":
+                    self._oto_sarki(bulunan[1], linkleri_bul(metin)[0])
+                elif bulunan:
+                    threading.Thread(target=self._oto_liste, args=(bulunan[1],), daemon=True).start()
+            except Exception as e:
+                print("[oto]", type(e).__name__, e, flush=True)
+
+    def _oto_sarki(self, kimlikler, link):
+        yeni = [k for k in kimlikler if not self._sarki_inmis_mi(k)]
+        isler = self.ekle({"videolar": [{"url": f"https://www.youtube.com/watch?v={k}"} for k in yeni],
+                           "deger": s.SES_SECENEGI, "kalite": "M4A", "oto": True}) if yeni else {"zatenVar": len(kimlikler)}
+        self._js(f"otoEklendi({json.dumps(isler)}, {json.dumps(link)})")
+
+    def _oto_liste(self, link):
+        """Çalma listesi / albüm linki: yanlışlıkla yüzlerce şarkı inmesin diye önce sorulur."""
+        bilgi = self.bilgi_al(link)
+        self._js(f"otoListe({json.dumps(bilgi)}, {json.dumps(link)})")
+
+    def _sarki_inmis_mi(self, kimlik):
+        return any(kimlik in (g.get("url") or "") and (g.get("kalite") or "").startswith("M4A")
+                   and "✂" not in g["kalite"] and os.path.exists(g.get("dosya") or "") for g in self._gecmis_oku())
+
+    def _uyanik_tut(self, ac):
+        """Mac, arka plandaki programları yavaşlatır (App Nap); otomatik müzik açıkken Hasbik uyanık kalsın.
+        Mac'in kendisinin uykuya geçmesini engellemez."""
+        if not MAC or ac == bool(self._etkinlik):
+            return
+        import Foundation
+        surec = Foundation.NSProcessInfo.processInfo()
+        if ac:
+            self._etkinlik = surec.beginActivityWithOptions_reason_(
+                Foundation.NSActivityUserInitiatedAllowingIdleSystemSleep, "Kopyalanan YouTube Music linkleri bekleniyor")
+        else:
+            surec.endActivity_(self._etkinlik)
+            self._etkinlik = None
 
     def _foto_indir(self, is_):
         """Doğrudan inen tek dosya: Instagram fotoğrafı ya da podcast mp3. Resim adresi eskidiyse gönderi yeniden okunur."""
@@ -962,6 +1135,9 @@ class Api:
             self.ayar["mod"] = "video"
         if self.ayar.get("oturum") not in ("", "chrome", "safari"):
             self.ayar["oturum"] = ""
+        if self.ayar.get("sarki_adi") not in ("sanatci", "sade"):
+            self.ayar["sarki_adi"] = "sanatci"
+        self.ayar["oto_muzik"] = bool(self.ayar.get("oto_muzik"))
         self.ayar["tanitim"] = bool(self.ayar.get("tanitim"))
         s.OUT = self.ayar["klasor"]
         self._sira.sinir_degistir(self.ayar["ayni_anda"])
@@ -1028,6 +1204,8 @@ class Api:
         liste = self._gecmis_oku()
         for g in liste:
             g["var"] = bool(g.get("dosya")) and os.path.exists(g["dosya"])
+            if g["var"] and (g.get("kalite") or "").startswith("M4A"):  # eski kayıtlarda kbps yok: dosyadan oku
+                g["kalite"] = muzik_kalitesi(g["kalite"], g["dosya"])
         return liste
 
     def gecmis_goster(self, dosya):
@@ -1246,5 +1424,6 @@ if __name__ == "__main__":
         elif WINDOWS:
             sistem.win_simge_ver(api.pencere, os.path.join(DIR, "hasbik.ico"))
     api.pencere.events.loaded += _menu
+    api.pencere.events.loaded += lambda: threading.Thread(target=api.oto_izle, daemon=True).start()
     threading.Thread(target=guncelleme.ytdlp_guncelle, daemon=True).start()
     webview.start()
