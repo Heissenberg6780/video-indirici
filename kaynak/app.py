@@ -40,6 +40,7 @@ VARSAYILAN_AYARLAR = {
     "oturum": "",           # YouTube hesabı hangi tarayıcıdan: "" (kapalı) | "chrome" | "safari" (Premium → 256 kbps ses)
 }
 GECMIS_SINIRI = 300
+OTO_SOR_SINIRI = 50  # otomatik müzikte bundan uzun ÇALMA LİSTESİ önce sorulur; albüm ve kısa liste sormadan iner
 OTO_KALDIR_SN = 5  # otomatik müzikte biten şarkı bu kadar saniye sonra ekrandan kalkar (Geçmiş'te durur)
 AKTIF = ("sirada", "basliyor", "indiriliyor", "birlestir", "donusum")
 # "duraklatildi": aktif sayılmaz (sıra yerini bırakır) ama yarım parçaları korunur
@@ -136,6 +137,12 @@ def oto_muzik_linki(metin):
         else:  # ana sayfa, arama, sanatçı sayfası…: inecek belli bir şey yok
             return None
     return "sarki", list(dict.fromkeys(sarkilar))
+
+
+def album_linki_mi(link, baslik=""):
+    """YouTube Music albümü mü (kişinin çalma listesi değil)? Albüm linki OLAK5uy_ listesi ya da /browse/MPRE… sayfası;
+    yt-dlp albüm adının başına "Album - " ekler."""
+    return bool(re.search(r"[?&]list=OLAK5uy_|/browse/MPRE", link or "")) or (baslik or "").startswith("Album - ")
 
 
 def muzik_kalitesi(kalite, yol):
@@ -768,7 +775,8 @@ class Api:
         videolar = [v for v in videolar if anahtar(v) not in aktifler]
         if cift and not videolar:
             return {"zatenIniyor": len(cift)}
-        klasor = os.path.join(s.OUT, dosya_adi_temizle(istek["liste"])) if istek.get("liste") else None
+        liste = re.sub(r"^Album - ", "", istek.get("liste") or "")  # yt-dlp albüm adının başına ekliyor
+        klasor = os.path.join(s.OUT, dosya_adi_temizle(liste)) if liste else None
         def sira(i, v):  # gönderi öğesi kendi sırasını taşır (bir kısmı zaten iniyorsa numaralar kaymasın)
             d = v.get("deger")
             return (d.get("sira") or d.get("parca") or i) if isinstance(d, dict) else i
@@ -1006,13 +1014,22 @@ class Api:
         self._js(f"otoEklendi({json.dumps(isler)}, {json.dumps(link)})")
 
     def _oto_liste(self, link):
-        """Çalma listesi / albüm linki: yanlışlıkla yüzlerce şarkı inmesin diye önce sorulur."""
+        """Çalma listesi / albüm linki. Albüm ve kısa liste sormadan iner (amcanın isteği: art arda birçok albüm
+        kopyalıyor, her biri için düğmeye basmak istemiyor). OTO_SOR_SINIRI'ndan uzun çalma listesi, yanlışlıkla
+        yüzlerce şarkı inmesin diye önce sorulur. Şarkılarının hepsi zaten inmişse (aynı albüm iki kez) inmez."""
         bilgi = self.bilgi_al(link)
+        if bilgi.get("tur") == "liste":
+            bilgi["sor"] = not album_linki_mi(link, bilgi.get("baslik")) and bilgi.get("adet", 0) > OTO_SOR_SINIRI
+            gecmis = self._gecmis_oku()
+            kimlikler = [re.search(r"[?&]v=([\w-]{11})", v.get("url") or "") for v in bilgi.get("videolar") or []]
+            if kimlikler and all(k and self._sarki_inmis_mi(k.group(1), gecmis) for k in kimlikler):
+                bilgi["zatenVar"] = len(kimlikler)
         self._js(f"otoListe({json.dumps(bilgi)}, {json.dumps(link)})")
 
-    def _sarki_inmis_mi(self, kimlik):
+    def _sarki_inmis_mi(self, kimlik, gecmis=None):
         return any(kimlik in (g.get("url") or "") and (g.get("kalite") or "").startswith("M4A")
-                   and "✂" not in g["kalite"] and os.path.exists(g.get("dosya") or "") for g in self._gecmis_oku())
+                   and "✂" not in g["kalite"] and os.path.exists(g.get("dosya") or "")
+                   for g in (self._gecmis_oku() if gecmis is None else gecmis))
 
     def _uyanik_tut(self, ac):
         """Mac, arka plandaki programları yavaşlatır (App Nap); otomatik müzik açıkken Hasbik uyanık kalsın.

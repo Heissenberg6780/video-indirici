@@ -831,7 +831,7 @@
           </div>
           <div class="ayar">
             <label class="anahtar-satir" for="ayar-oto"><span class="ayar-ad"><span data-ikon="headphones" data-boyut="16"></span>Otomatik müzik</span><input type="checkbox" class="anahtar" id="ayar-oto"></label>
-            <p class="ayar-aciklama">Hasbik açıkken YouTube Music'te bir şarkının linkini kopyalaman yeter: kendiliğinden iner, bitince ekrandan kalkar ve Geçmiş'te durur. Çalma listesi kopyalarsan önce sorarım.</p>
+            <p class="ayar-aciklama">Hasbik açıkken YouTube Music'te bir şarkının linkini kopyalaman yeter: kendiliğinden iner, bitince ekrandan kalkar ve Geçmiş'te durur. Albümler de sormadan iner, istediğin kadar art arda kopyala. Sadece 50 şarkıdan uzun çalma listelerinde önce sorarım.</p>
           </div>
           <label class="ayar anahtar-satir" for="ayar-pano"><span class="ayar-ad"><span data-ikon="clipboard-paste" data-boyut="16"></span>Kopyaladığım linki kendiliğinden al</span><input type="checkbox" class="anahtar" id="ayar-pano"></label>
           <label class="ayar anahtar-satir" for="ayar-bildirim"><span class="ayar-ad"><span data-ikon="bell" data-boyut="16"></span>Bitince bildirim gönder</span><input type="checkbox" class="anahtar" id="ayar-bildirim"></label>
@@ -1457,7 +1457,9 @@
   window.otoListe = (bilgi, link) => {
     sonOnerilen = link;
     if (bilgi.tur !== 'liste') { ipucuGoster('Bu çalma listesini açamadım: ' + (bilgi.detay || bilgi.hata || 'şarkı bulamadım')); return; }
-    if (bilgi.adet === 1) { otoListeIndir(bilgi); return; }  // tek şarkılık albüm: sormaya gerek yok
+    const ad = bilgi.baslik.replace(/^Album - /, '');
+    if (bilgi.zatenVar) { ipucuGoster(`${ad} zaten inmiş 🙂 Geçmiş'te duruyor.`); return; }
+    if (!bilgi.sor) { otoListeIndir(bilgi); return; }  // albüm ve kısa liste sormadan iner; yalnız çok uzun liste sorulur
     otoListeler.push(bilgi);
     if (!document.hasFocus()) {
       otoDikkat(otoListeler.length);
@@ -1480,7 +1482,9 @@
   }
   async function otoListeIndir(b) {
     const ses = b.secenekler.find((x) => x.kalite === 'M4A');
-    otoEklendi(await api.ekle({ videolar: b.videolar, deger: ses.deger, kalite: 'M4A', liste: b.adet > 1 ? b.baslik : '', oto: true }), sonOnerilen);
+    const sonuc = await api.ekle({ videolar: b.videolar, deger: ses.deger, kalite: 'M4A', liste: b.adet > 1 ? b.baslik : '', oto: true });
+    otoEklendi(sonuc, sonOnerilen);
+    if (Array.isArray(sonuc) && b.adet > 1) ipucuGoster(`${b.baslik.replace(/^Album - /, '')}: ${sarkiEki(b.adet)} iniyor 🎧`);
   }
   $('oto-evet').onclick = () => otoCevap(true);
   $('oto-hayir').onclick = () => otoCevap(false);
