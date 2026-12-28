@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import unicodedata
 import time
 
 import imageio_ffmpeg
@@ -1271,16 +1272,57 @@ def muzik_bilgisi(info):
 _ad_kilidi = threading.Lock()  # aynı anda biten iki "Intro" aynı adı kapıp birbirinin üstüne yazmasın
 
 
-def muzik_adi_ver(yol, info, on_ek="", sade=False, sira=None):
+def _ayni_adlilar(klasor, taban, uzanti, sarki):
+    """Hasbik'in "Taban 1", "Taban 2"… diye numaraladığı dosyaların en büyük numarası; yoksa 0. Gerçek adı sayıyla
+    biten şarkı ("Song 2") karışmasın diye dosyanın içindeki şarkı adına da bakılır: orada numara yazmaz."""
+    from mutagen.mp4 import MP4
+    duz = lambda m: unicodedata.normalize("NFC", m).casefold()
+    kalip = re.compile(re.escape(duz(taban)) + r" ([1-9]\d*)" + re.escape(duz(uzanti)))
+    adaylar = sorted(((int(m.group(1)), ad) for ad in os.listdir(klasor) if (m := kalip.fullmatch(duz(ad)))), reverse=True)
+    for n, ad in adaylar:
+        try:
+            if duz(((MP4(os.path.join(klasor, ad)).tags or {}).get("\xa9nam") or [""])[0]) == duz(sarki):
+                return n
+        except Exception:
+            continue
+    return 0
+
+
+def _numarali_hedef(yol, klasor, taban, uzanti, sarki, tasindi):
+    """Yeni şarkının yolu. Adı tekse numarasız; aynı adda şarkı varsa ilki "Taban 1" yapılır, yenisi sıradaki numarayı alır."""
+    hedef = os.path.join(klasor, taban + uzanti)
+    numarali = lambda n: os.path.join(klasor, f"{taban} {n}{uzanti}")
+    dolu = os.path.exists(hedef) and os.path.realpath(hedef) != os.path.realpath(yol)
+    n = _ayni_adlilar(klasor, taban, uzanti, sarki)
+    if not dolu and not n:
+        return hedef
+    def bos(n):
+        while os.path.exists(numarali(n)):
+            n += 1
+        return n
+    n = bos(n + 1)
+    if dolu:
+        try:
+            os.rename(hedef, numarali(n))
+            if tasindi:
+                tasindi(hedef, numarali(n))
+        except OSError as e:  # Windows'ta o an çalan şarkının adı değişmez: olduğu gibi kalsın
+            print("[ad]", e, flush=True)
+        n = bos(n + 1)
+    return numarali(n)
+
+
+def muzik_adi_ver(yol, info, on_ek="", sade=False, sira=None, tasindi=None):
     """İnen M4A'yı "Sanatçı - Şarkı.m4a" yapar ve etiketlerini (başlık, sanatçı, albüm) düzeltir; kapak korunur.
     sade: dosya adı yalnız "Şarkı.m4a" (sanatçı ve liste numarası adda yazmaz, etiketlerde durur).
     sira: (kaçıncı, toplam) çalma listesi sırası; parça numarası olarak dosyanın içine yazılır.
-    Aynı adda dosya varsa " (2)" ekler. Yeni yolu döndürür; bir şey ters giderse eski yolu."""
+    Aynı adda dosya varsa ilki "Şarkı 1", yenisi "Şarkı 2" olur (tasindi(eski, yeni) ilkinin yeni yolunu bildirir).
+    Yeni yolu döndürür; bir şey ters giderse eski yolu."""
     with _ad_kilidi:
-        return _muzik_adi_ver(yol, info, on_ek, sade, sira)
+        return _muzik_adi_ver(yol, info, on_ek, sade, sira, tasindi)
 
 
-def _muzik_adi_ver(yol, info, on_ek, sade, sira):
+def _muzik_adi_ver(yol, info, on_ek, sade, sira, tasindi):
     sanatci, sarki, album = muzik_bilgisi(info)
     ad = f"{sanatci} - {sarki}" if sanatci and not sade else sarki
     on_ek = "" if sade else on_ek
@@ -1288,11 +1330,7 @@ def _muzik_adi_ver(yol, info, on_ek, sade, sira):
     klasor, uzanti = os.path.dirname(yol), os.path.splitext(yol)[1]
     kirp = re.search(r" \[\d+\.\d\d(?:\.\d\d)?-\d+\.\d\d(?:\.\d\d)?\]$", os.path.splitext(yol)[0])  # kırpma aralığı kalsın
     taban = on_ek + ad + (kirp.group(0) if kirp else "")
-    hedef = os.path.join(klasor, taban + uzanti)
-    n = 2
-    while os.path.exists(hedef) and os.path.realpath(hedef) != os.path.realpath(yol):
-        hedef = os.path.join(klasor, f"{taban} ({n}){uzanti}")
-        n += 1
+    hedef = _numarali_hedef(yol, klasor, taban, uzanti, sarki, tasindi)
     gecici = hedef + ".etiket" + uzanti
     komut = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", yol, "-map", "0", "-c", "copy",
              "-metadata", f"title={sarki}", "-metadata", f"artist={sanatci}"]

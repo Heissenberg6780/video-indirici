@@ -38,6 +38,7 @@ VARSAYILAN_AYARLAR = {
     "sarki_adi": "sanatci",  # müzik dosyasının adı: "sanatci" (Sanatçı - Şarkı, listede başında sıra) | "sade" (Şarkı)
     "oto_muzik": False,     # YouTube Music'te şarkı linki kopyalanınca kendiliğinden indir, biteni ekrandan kaldır
     "tam_album": False,     # albüm linki: kapalı = yalnız ilk şarkı, açık = albümün hepsi (şarkı linki hep tek iner)
+    "album_klasoru": True,  # albüm kendi klasörüne insin; kapalı = şarkılar doğrudan indirme klasörüne, başında sıra olmadan
     "tanitim": False,       # ilk açılış turu görüldü mü
     "oturum": "",           # YouTube hesabı hangi tarayıcıdan: "" (kapalı) | "chrome" | "safari" (Premium → 256 kbps ses)
 }
@@ -349,12 +350,13 @@ class Is:
     """Sıradaki / inen tek bir video."""
 
     def __init__(self, no, url, secim, kalite, baslik="", kapak="", klasor=None, on_ek="", aralik=None,
-                 sira=None, oto=False):
+                 sira=None, oto=False, album=""):
         self.no, self.url, self.secim, self.kalite = no, url, secim, kalite
         self.baslik, self.kapak, self.kanal = baslik, kapak, ""
         self.klasor, self.on_ek = klasor, on_ek
         self.aralik = tuple(aralik) if aralik else None  # (başlangıç_sn, bitiş_sn): kırpma
         self.sira = sira  # çalma listesinde (kaçıncı, toplam)
+        self.album = album  # klasörsüz inen albümün adı: YouTube vermezse etikete bu yazılır
         self.oto = oto  # otomatik müzik: bitince ekrandan kendiliğinden kalkar
         self.durdur = False  # duraklat istendi
         self.durum = "sirada"
@@ -390,6 +392,8 @@ class Api:
         self._sira = Sira(self.ayar["ayni_anda"])
         self._js_kilit = threading.Lock()
         self._gecmis_kilit = threading.Lock()
+        self._muzik_kilit = threading.Lock()  # şarkıya ad verilirken aynı adlı eskisi de taşınabilir: kayıtlar karışmasın
+        self._tasinan = {}  # eski yol → yeni yol (açık duran Geçmiş ekranı eski yolu bilir)
         self._kapat_onay = False
         self._etkinlik = None  # otomatik müzik açıkken Mac'in Hasbik'i uyutmaması için
         self._oturum_durum = "kapali"
@@ -804,7 +808,9 @@ class Api:
         if cift and not videolar:
             return {"zatenIniyor": len(cift)}
         liste = re.sub(r"^Album - ", "", istek.get("liste") or "")  # yt-dlp albüm adının başına ekliyor
-        klasor = os.path.join(s.OUT, dosya_adi_temizle(liste)) if liste else None
+        klasorsuz = (liste != (istek.get("liste") or "") and istek.get("deger") == s.SES_SECENEGI
+                     and not self.ayar["album_klasoru"])  # yalnız albüm; çalma listesi hep kendi klasörüne iner
+        klasor = os.path.join(s.OUT, dosya_adi_temizle(liste)) if liste and not klasorsuz else None
         def sira(i, v):  # gönderi öğesi kendi sırasını taşır (bir kısmı zaten iniyorsa numaralar kaymasın)
             d = v.get("deger")
             return (d.get("sira") or d.get("parca") or i) if isinstance(d, dict) else i
@@ -814,7 +820,8 @@ class Api:
             is_ = Is(next(self._sayac), v["url"], v.get("deger") or istek["deger"], v.get("kalite") or istek.get("kalite", ""),
                      v.get("baslik", ""), v.get("kapak", ""), klasor,
                      f"{sira(i, v):0{hane}d} - " if klasor else "", istek.get("aralik"),
-                     sira=(i, len(videolar)) if klasor else None, oto=bool(istek.get("oto")))
+                     sira=(i, len(videolar)) if liste else None, oto=bool(istek.get("oto")),
+                     album=liste if klasorsuz else "")
             self._isler[is_.no] = is_
             yeni.append(is_.ozet())
             threading.Thread(target=self._calistir, args=(is_,), daemon=True).start()
@@ -859,7 +866,7 @@ class Api:
         if not is_ or is_.durum in AKTIF:
             return None
         yeni = Is(next(self._sayac), is_.url, is_.secim, is_.kalite, is_.baslik, is_.kapak, is_.klasor, is_.on_ek,
-                  is_.aralik, sira=is_.sira, oto=is_.oto)
+                  is_.aralik, sira=is_.sira, oto=is_.oto, album=is_.album)
         self._isler[yeni.no] = yeni
         del self._isler[no]
         threading.Thread(target=self._calistir, args=(yeni,), daemon=True).start()
@@ -974,20 +981,23 @@ class Api:
         is_.dosya = dosyalar[-1]
         if is_.secim == s.SES_SECENEGI and getattr(is_, "bilgi", None):
             # Müzik: "Sanatçı - Şarkı.m4a" ya da ayara göre "Şarkı.m4a"; düzgün etiketler (YouTube Music'te albüm de)
-            is_.dosya = s.muzik_adi_ver(is_.dosya, is_.bilgi, is_.on_ek, sade=self.ayar["sarki_adi"] == "sade",
-                                        sira=is_.sira)
+            is_.bilgi["album"] = is_.bilgi.get("album") or is_.album
             sanatci, sarki, _ = s.muzik_bilgisi(is_.bilgi)
             is_.baslik = f"{sanatci} - {sarki}" if sanatci else sarki
         elif is_.secim != s.SES_SECENEGI:
             gercek = s.dosya_kalitesi(is_.dosya)  # "en fazla 1080p" yerine inenin kendisi: "1080p", "720p60"
             if gercek:
                 is_.kalite = gercek + (is_.kalite[is_.kalite.index(" · "):] if " · " in is_.kalite else "")
-        if is_.secim == s.SES_SECENEGI:
-            is_.kalite = muzik_kalitesi(is_.kalite, is_.dosya)
-        is_.boyut = os.path.getsize(is_.dosya) if os.path.exists(is_.dosya) else 0
-        is_.durum, is_.yuzde, is_.kalan = "bitti", 100, None
-        self._gecmise_ekle(is_)
-        self._son_bitenler = getattr(self, "_son_bitenler", []) + [is_.dosya]  # bildirime tıklayınca açılacak
+        with self._muzik_kilit if is_.secim == s.SES_SECENEGI else contextlib.nullcontext():
+            if is_.secim == s.SES_SECENEGI:
+                if getattr(is_, "bilgi", None):
+                    is_.dosya = s.muzik_adi_ver(is_.dosya, is_.bilgi, is_.on_ek, sade=self.ayar["sarki_adi"] == "sade",
+                                                sira=is_.sira, tasindi=self._sarki_tasindi)
+                is_.kalite = muzik_kalitesi(is_.kalite, is_.dosya)
+            is_.boyut = os.path.getsize(is_.dosya) if os.path.exists(is_.dosya) else 0
+            is_.durum, is_.yuzde, is_.kalan = "bitti", 100, None
+            self._gecmise_ekle(is_)
+            self._son_bitenler = getattr(self, "_son_bitenler", []) + [is_.dosya]  # bildirime tıklayınca açılacak
         self._bildir(is_, zorla=True)
         if is_.oto:
             zamanlayici = threading.Timer(OTO_KALDIR_SN, self._oto_kaldir, (is_.no,))
@@ -1146,7 +1156,7 @@ class Api:
             is_ = self._isler.get(hedef)
             yol = is_.dosya if is_ else None
         else:
-            yol = hedef
+            yol = self._guncel_yol(hedef)
         if not yol or not os.path.exists(yol) or not MAC:
             return False
 
@@ -1193,6 +1203,7 @@ class Api:
             self.ayar["sarki_adi"] = "sanatci"
         self.ayar["oto_muzik"] = bool(self.ayar.get("oto_muzik"))
         self.ayar["tam_album"] = bool(self.ayar.get("tam_album"))
+        self.ayar["album_klasoru"] = bool(self.ayar.get("album_klasoru"))
         self.ayar["tanitim"] = bool(self.ayar.get("tanitim"))
         s.OUT = self.ayar["klasor"]
         self._sira.sinir_degistir(self.ayar["ayni_anda"])
@@ -1255,6 +1266,25 @@ class Api:
             with open(GECMIS, "w", encoding="utf-8") as f:
                 json.dump(liste[:GECMIS_SINIRI], f, ensure_ascii=False, indent=1)
 
+    def _sarki_tasindi(self, eski, yeni):
+        """Aynı adlı ikinci şarkı gelince ilki "… 1" oldu: listedeki, bildirimdeki ve geçmişteki yolu da değişsin."""
+        self._tasinan[eski] = yeni
+        for i in list(self._isler.values()):
+            if i.dosya == eski:
+                i.dosya = yeni
+        self._son_bitenler = [yeni if y == eski else y for y in getattr(self, "_son_bitenler", [])]
+        with self._gecmis_kilit:
+            liste = self._gecmis_oku()
+            if any(g.get("dosya") == eski for g in liste):
+                for g in liste:
+                    if g.get("dosya") == eski:
+                        g["dosya"] = yeni
+                with open(GECMIS, "w", encoding="utf-8") as f:
+                    json.dump(liste, f, ensure_ascii=False, indent=1)
+
+    def _guncel_yol(self, yol):
+        return yol if not yol or os.path.exists(yol) else self._tasinan.get(yol, yol)
+
     def gecmis(self):
         liste = self._gecmis_oku()
         for g in liste:
@@ -1264,6 +1294,7 @@ class Api:
         return liste
 
     def gecmis_goster(self, dosya):
+        dosya = self._guncel_yol(dosya)
         if dosya and os.path.exists(dosya):
             sistem.goster(dosya)
 

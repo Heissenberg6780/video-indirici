@@ -834,6 +834,10 @@
             <p class="ayar-aciklama">Açıkken albüm linki yapıştırınca bütün şarkılar iner. Kapalıyken yalnız ilk şarkı iner. Başka bir şarkıyı istersen albümün değil, o şarkının linkini kopyala.</p>
           </div>
           <div class="ayar">
+            <label class="anahtar-satir" for="ayar-album-klasor"><span class="ayar-ad"><span data-ikon="folder-open" data-boyut="16"></span>Albümleri ayrı klasöre koy</span><input type="checkbox" class="anahtar" id="ayar-album-klasor"></label>
+            <p class="ayar-aciklama">Kapalıyken albümlerin şarkıları tek klasöre iner. Aynı adlı şarkılar numaralanır: "Silk Road 1", "Silk Road 2".</p>
+          </div>
+          <div class="ayar">
             <label class="anahtar-satir" for="ayar-oto"><span class="ayar-ad"><span data-ikon="headphones" data-boyut="16"></span>Otomatik müzik</span><input type="checkbox" class="anahtar" id="ayar-oto"></label>
             <p class="ayar-aciklama">Hasbik açıkken YouTube Music'te bir şarkının linkini kopyalaman yeter: kendiliğinden iner, bitince ekrandan kalkar ve Geçmiş'te durur. Albümün hepsi insin istersen üstteki ayarı da aç. Sadece 50 şarkıdan uzun çalma listelerinde önce sorarım.</p>
           </div>
@@ -1639,6 +1643,7 @@
       ? 'Dosya adında sanatçı da sıra numarası da olmaz. İkisi de şarkının içinde durur, müzik programın gösterir.'
       : 'Çalma listesinden inenlerin başına sıra numarası da gelir: "01 - Sanatçı - Şarkı".';
     $('ayar-album').checked = !!ayar.tam_album;
+    $('ayar-album-klasor').checked = !!ayar.album_klasoru;
     $('ayar-oto').checked = !!ayar.oto_muzik;
     $('ayar-bildirim').checked = !!ayar.bildirim;
     $('ayar-pano').checked = !!ayar.pano;
@@ -1720,6 +1725,7 @@
   };
   $('ayar-klasor-sifirla').onclick = () => ayarKaydet({ klasor: ayar.varsayilanKlasor });
   $('ayar-album').onchange = (e) => ayarKaydet({ tam_album: e.target.checked });
+  $('ayar-album-klasor').onchange = (e) => ayarKaydet({ album_klasoru: e.target.checked });
   $('ayar-oto').onchange = async (e) => { await ayarKaydet({ oto_muzik: e.target.checked }); otoCiz(); };
   $('ayar-bildirim').onchange = (e) => ayarKaydet({ bildirim: e.target.checked });
 
