@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import sistem  # en başta: Windows'ta alt süreçlerin konsol penceresi açmasını engeller
@@ -36,6 +37,7 @@ VARSAYILAN_AYARLAR = {
     "mod": "video",         # girişteki anahtar: "video" (kalite sorulur) | "muzik" (sormadan M4A)
     "sarki_adi": "sanatci",  # müzik dosyasının adı: "sanatci" (Sanatçı - Şarkı, listede başında sıra) | "sade" (Şarkı)
     "oto_muzik": False,     # YouTube Music'te şarkı linki kopyalanınca kendiliğinden indir, biteni ekrandan kaldır
+    "tam_album": False,     # albüm linki: kapalı = yalnız ilk şarkı, açık = albümün hepsi (şarkı linki hep tek iner)
     "tanitim": False,       # ilk açılış turu görüldü mü
     "oturum": "",           # YouTube hesabı hangi tarayıcıdan: "" (kapalı) | "chrome" | "safari" (Premium → 256 kbps ses)
 }
@@ -50,7 +52,10 @@ def ayarlari_oku():
     ayar = dict(VARSAYILAN_AYARLAR)
     try:
         with open(AYARLAR, encoding="utf-8") as f:
-            ayar.update({k: v for k, v in json.load(f).items() if k in VARSAYILAN_AYARLAR})
+            kayitli = {k: v for k, v in json.load(f).items() if k in VARSAYILAN_AYARLAR}
+        ayar.update(kayitli)
+        if "tam_album" not in kayitli:  # ayar 1.3.1'den sonra geldi: otomatik müzikle albüm indirenin düzeni bozulmasın
+            ayar["tam_album"] = bool(kayitli.get("oto_muzik"))
     except (OSError, ValueError):
         pass
     if not os.path.isdir(os.path.dirname(ayar["klasor"]) or "/"):
@@ -617,12 +622,16 @@ class Api:
 
     # ---------- link bilgisi ----------
 
-    def bilgi_al(self, metin):
+    def bilgi_al(self, metin, tam_liste=False):
+        """tam_liste: "Tümünü indir" düğmesi gibi açık isteklerde "tam_album" ayarı kapalı olsa da albümün hepsi gelir."""
         linkler = linkleri_bul(metin)
         if not linkler:
             return {"hata": "Bu bir video linkine benzemiyor.",
                     "detay": "Tarayıcının adres çubuğundan linki kopyalayıp tekrar dene."}
         if len(linkler) > 1:
+            if not self.ayar["tam_album"]:
+                with ThreadPoolExecutor(4) as havuz:
+                    linkler = list(dict.fromkeys(havuz.map(self._albumun_ilk_sarkisi, linkler)))
             return {"tur": "coklu", "adet": len(linkler), "secenekler": self._genel_secenekler(),
                     "videolar": [{"url": l, "baslik": "", "kapak": ""} for l in linkler]}
         url = linkler[0]
@@ -657,6 +666,11 @@ class Api:
             if not videolar:
                 return {"hata": "Bu sayfada video bulamadım.",
                         "detay": "Bir videonun ya da çalma listesinin linkini yapıştır."}
+            if not tam_liste and not self.ayar["tam_album"] and album_linki_mi(url, info.get("title")):
+                ilk = self.bilgi_al(videolar[0]["url"])
+                if ilk.get("tur") == "video" and len(videolar) > 1:
+                    ilk["albumden"] = len(videolar)
+                return ilk
             return {
                 "tur": "liste", "baslik": info.get("title") or "Çalma listesi",
                 "kanal": info.get("uploader") or info.get("channel") or "",
@@ -695,6 +709,20 @@ class Api:
                           "kapak": info.get("thumbnail") or ""}],
             "listeUrl": liste_url,
         }
+
+    @staticmethod
+    def _albumun_ilk_sarkisi(link):
+        """Birden çok link yapıştırılınca: albüm linkinin yerine ilk şarkısı; başka link (ya da okunamayan albüm) aynen."""
+        if not album_linki_mi(link) or re.search(r"[?&]v=[\w-]{11}", link):  # albümün içinden kopyalanan şarkı: o şarkı
+            return link
+        try:
+            with s.YDL({"quiet": True, "skip_download": True, "extract_flat": "in_playlist",
+                        "playlist_items": "1", "ffmpeg_location": s.FFMPEG_YERI}) as ydl:
+                info = ydl.extract_info(link, download=False)
+            return next(e["url"] for e in info.get("entries") or [] if e and e.get("url"))
+        except Exception as e:
+            print("[album]", type(e).__name__, e, flush=True)
+            return link
 
     @staticmethod
     def _gonderi(url):
@@ -1012,12 +1040,21 @@ class Api:
         isler = self.ekle({"videolar": [{"url": f"https://www.youtube.com/watch?v={k}"} for k in yeni],
                            "deger": s.SES_SECENEGI, "kalite": "M4A", "oto": True}) if yeni else {"zatenVar": len(kimlikler)}
         self._js(f"otoEklendi({json.dumps(isler)}, {json.dumps(link)})")
+        return isler
 
     def _oto_liste(self, link):
         """Çalma listesi / albüm linki. Albüm ve kısa liste sormadan iner (amcanın isteği: art arda birçok albüm
         kopyalıyor, her biri için düğmeye basmak istemiyor). OTO_SOR_SINIRI'ndan uzun çalma listesi, yanlışlıkla
-        yüzlerce şarkı inmesin diye önce sorulur. Şarkılarının hepsi zaten inmişse (aynı albüm iki kez) inmez."""
-        bilgi = self.bilgi_al(link)
+        yüzlerce şarkı inmesin diye önce sorulur. Şarkılarının hepsi zaten inmişse (aynı albüm iki kez) inmez.
+        "tam_album" ayarı kapalıysa albümün yalnız ilk şarkısı iner."""
+        bilgi = self.bilgi_al(link, tam_liste=True)
+        if (bilgi.get("tur") == "liste" and not self.ayar["tam_album"] and album_linki_mi(link, bilgi.get("baslik"))):
+            m = re.search(r"[?&]v=([\w-]{11})", bilgi["videolar"][0]["url"])
+            if m:
+                isler = self._oto_sarki([m.group(1)], link)
+                if isinstance(isler, list) and bilgi["adet"] > 1:
+                    self._js(f"albumIpucu({bilgi['adet']})")
+                return
         if bilgi.get("tur") == "liste":
             bilgi["sor"] = not album_linki_mi(link, bilgi.get("baslik")) and bilgi.get("adet", 0) > OTO_SOR_SINIRI
             gecmis = self._gecmis_oku()
@@ -1155,6 +1192,7 @@ class Api:
         if self.ayar.get("sarki_adi") not in ("sanatci", "sade"):
             self.ayar["sarki_adi"] = "sanatci"
         self.ayar["oto_muzik"] = bool(self.ayar.get("oto_muzik"))
+        self.ayar["tam_album"] = bool(self.ayar.get("tam_album"))
         self.ayar["tanitim"] = bool(self.ayar.get("tanitim"))
         s.OUT = self.ayar["klasor"]
         self._sira.sinir_degistir(self.ayar["ayni_anda"])
